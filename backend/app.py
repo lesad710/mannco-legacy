@@ -255,6 +255,17 @@ CREATE TABLE IF NOT EXISTS custom_lobbies(
   created_at REAL NOT NULL,
   status TEXT NOT NULL DEFAULT 'open'
 );
+CREATE TABLE IF NOT EXISTS mvm_rewards(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lobby_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  tokens INTEGER NOT NULL,
+  cosmetic_key TEXT NOT NULL,
+  weapon_key TEXT NOT NULL,
+  mission TEXT NOT NULL DEFAULT '',
+  claimed_at REAL NOT NULL,
+  UNIQUE(lobby_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS custom_lobby_members(
   lobby_id INTEGER NOT NULL,
   user_id INTEGER NOT NULL,
@@ -432,6 +443,7 @@ def init_db():
     _ensure_col(conn, "items", "defindex", "INTEGER")
     _ensure_col(conn, "custom_lobbies", "operation", "TEXT NOT NULL DEFAULT ''")
     _ensure_col(conn, "custom_lobbies", "admin_server_id", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_col(conn, "custom_lobbies", "mission", "TEXT NOT NULL DEFAULT ''")
     _ensure_col(conn, "items", "image_inventory", "TEXT NOT NULL DEFAULT ''")
     _ensure_col(conn, "items", "item_class", "TEXT NOT NULL DEFAULT ''")
     _ensure_col(conn, "items", "slot", "TEXT NOT NULL DEFAULT ''")
@@ -883,19 +895,57 @@ class MarketListIn(BaseModel):
 
 
 MVM_OPERATIONS = [
-    {"id": "mvm_mannworks", "map": "mvm_mannworks", "title": "Mannworks", "note": "Завод Mann Co. · стартовая операция"},
-    {"id": "mvm_coaltown", "map": "mvm_coaltown", "title": "Coal Town", "note": "Городок Coal Town · ночная оборона"},
-    {"id": "mvm_decoy", "map": "mvm_decoy", "title": "Decoy", "note": "Операция Decoy · лесная база"},
-    {"id": "mvm_bigrock", "map": "mvm_bigrock", "title": "Big Rock", "note": "Big Rock · пустынное шоссе"},
-    {"id": "mvm_mannhattan", "map": "mvm_mannhattan", "title": "Mannhattan", "note": "Mannhattan · город роботов"},
-    {"id": "mvm_rottenburg", "map": "mvm_rottenburg", "title": "Rottenburg", "note": "Rottenburg · средневековый город"},
-    {"id": "mvm_ghost_town", "map": "mvm_ghost_town", "title": "Ghost Town", "note": "Ghost Town · город-призрак"},
+    {"id": "gear_grinder", "title": "Шлифовка шестерёнок", "note": "Операция «Шлифовка шестерёнок»", "missions": [
+        {"id": "gg_decoy_shrink", "map": "mvm_decoy", "map_title": "Decoy", "title": "Умаление"},
+        {"id": "gg_coaltown_cataclysm", "map": "mvm_coaltown", "map_title": "Coal Town", "title": "Катаклизм"},
+        {"id": "gg_mannworks_machineslaughter", "map": "mvm_mannworks", "map_title": "Mannworks", "title": "Машиноубойня"},
+    ]},
+    {"id": "two_cities", "title": "Два города", "note": "Операция «Два города»", "missions": [
+        {"id": "tc_mannhattan_rise", "map": "mvm_mannhattan", "map_title": "Mannhattan", "title": "Возвышение власти"},
+        {"id": "tc_mannhattan_cityanger", "map": "mvm_mannhattan", "map_title": "Mannhattan", "title": "Гнев города"},
+        {"id": "tc_rottenburg_rustic", "map": "mvm_rottenburg", "map_title": "Rottenburg", "title": "Сельский сволочизм"},
+        {"id": "tc_rottenburg_barbaric", "map": "mvm_rottenburg", "map_title": "Rottenburg", "title": "Варварские ботогуляния"},
+    ]},
+    {"id": "mecha_engine", "title": "Инже-мех", "note": "Операция «Инже-мех»", "missions": [
+        {"id": "me_bigrock_defective", "map": "mvm_bigrock", "map_title": "Big Rock", "title": "Бракованные детали"},
+        {"id": "me_bigrock_shake", "map": "mvm_bigrock", "map_title": "Big Rock", "title": "Бодрящая встряска"},
+        {"id": "me_decoy_disintegration", "map": "mvm_decoy", "map_title": "Decoy", "title": "Дезинтеграция"},
+    ]},
+    {"id": "steel_trap", "title": "Стальной капкан", "note": "Операция «Стальной капкан»", "missions": [
+        {"id": "st_decoy_disk", "map": "mvm_decoy", "map_title": "Decoy", "title": "Удаление диска"},
+        {"id": "st_decoy_data", "map": "mvm_decoy", "map_title": "Decoy", "title": "Уничтожение данных"},
+        {"id": "st_coaltown_ctrl", "map": "mvm_coaltown", "map_title": "Coal Town", "title": "Контрол + Альт + Демонтаж"},
+        {"id": "st_coaltown_cpu", "map": "mvm_coaltown", "map_title": "Coal Town", "title": "Крошево из процессоров"},
+        {"id": "st_mannworks_murder", "map": "mvm_mannworks", "map_title": "Mannworks", "title": "Машиноубийство"},
+        {"id": "st_mannworks_mechanicide", "map": "mvm_mannworks", "map_title": "Mannworks", "title": "Механицид"},
+    ]},
+    {"id": "oil_spill", "title": "Разлив нефти", "note": "Операция «Разлив нефти»", "missions": [
+        {"id": "os_decoy_dow", "map": "mvm_decoy", "map_title": "Decoy", "title": "Удел Доу"},
+        {"id": "os_decoy_day", "map": "mvm_decoy", "map_title": "Decoy", "title": "Уничтожение за день"},
+        {"id": "os_coaltown_rockslide", "map": "mvm_coaltown", "map_title": "Coal Town", "title": "Камнепад"},
+        {"id": "os_coaltown_quarry", "map": "mvm_coaltown", "map_title": "Coal Town", "title": "Карьер"},
+        {"id": "os_mannworks_nasty", "map": "mvm_mannworks", "map_title": "Mannworks", "title": "Мерзкие машины"},
+        {"id": "os_mannworks_mannipulation", "map": "mvm_mannworks", "map_title": "Mannworks", "title": "Маннипуляции"},
+    ]},
+]
+
+MVM_REWARD_TOKENS = 500
+MVM_COSMETIC_KEYS = [
+    "tf2-30143", "tf2-30144", "tf2-30145", "tf2-30146", "tf2-30147", "tf2-30148",
+    "tf2-30149", "tf2-30150", "tf2-30151", "tf2-30152", "tf2-30153", "tf2-30154",
+    "tf2-30155", "tf2-30156", "tf2-30157", "tf2-30158", "tf2-30159", "tf2-30160",
+    "tf2-1057", "tf2-1058", "tf2-1059", "tf2-1060", "tf2-1061", "tf2-1062", "tf2-1063", "tf2-1064", "tf2-1065",
+    "tf2-1087", "tf2-30004", "tf2-30011", "tf2-30017", "tf2-30028", "tf2-30031", "tf2-30046",
+    "tf2-30048", "tf2-30057", "tf2-30062", "tf2-30097", "tf2-30223", "tf2-30224", "tf2-30295",
+    "tf2-30470", "tf2-30488", "tf2-30519", "tf2-30527", "tf2-842", "tf2-847",
+    "tf2-726", "tf2-871", "tf2-975",
 ]
 
 
 class MvmLobbyIn(BaseModel):
     name: str
-    operation: str = "mvm_mannworks"
+    operation: str = ""
+    mission: str = ""
     max_players: int = 6
 
 
@@ -2611,18 +2661,41 @@ def _release_lobby_server(conn, row):
         pass
 
 
+def _mvm_find(operation_id: str = "", mission_id: str = ""):
+    """Returns (group, mission) by mission id, or by operation/map fallback."""
+    operation_id = (operation_id or "").strip().lower()
+    mission_id = (mission_id or "").strip().lower()
+    if mission_id:
+        for g in MVM_OPERATIONS:
+            for m in g["missions"]:
+                if m["id"] == mission_id:
+                    return g, m
+        # direct mission title or map fallback
+        for g in MVM_OPERATIONS:
+            for m in g["missions"]:
+                if m["id"] == mission_id or m["map"] == mission_id:
+                    return g, m
+    if operation_id:
+        for g in MVM_OPERATIONS:
+            if g["id"] == operation_id:
+                return g, g["missions"][0]
+        for g in MVM_OPERATIONS:
+            for m in g["missions"]:
+                if m["id"] == operation_id or m["map"] == operation_id:
+                    return g, m
+    return None, None
+
+
 def _mvm_op(op_id: str):
-    for o in MVM_OPERATIONS:
-        if o["id"] == op_id:
-            return o
-    return None
+    g, m = _mvm_find(mission_id=op_id)
+    return m
 
 
-def _mvm_fixed_addr(op_id: str) -> str:
+def _mvm_fixed_addr(map_name: str) -> str:
     for s in _master_servers_raw():
         mapname = (s.get("map") or "").strip().lower()
         text = ((s.get("title") or "") + " " + (s.get("note") or "")).lower()
-        if mapname == op_id or op_id in text:
+        if mapname == map_name or map_name in text:
             addr = _relay_addr(s.get("addr") or "")
             if addr:
                 return addr
@@ -2642,7 +2715,8 @@ def mvm_lobbies(user: dict = Depends(current_user)):
         conn.commit()
         smap = _lobby_server_map()
         rows = conn.execute("SELECT * FROM custom_lobbies WHERE status='open' AND mode='mvm' ORDER BY created_at DESC LIMIT 60").fetchall()
-        return {"operations": MVM_OPERATIONS, "lobbies": [_lobby_dict(conn, r, user["id"], smap) for r in rows]}
+        ops = [{"id": g["id"], "title": g["title"], "note": g.get("note", ""), "missions": g["missions"]} for g in MVM_OPERATIONS]
+        return {"operations": ops, "missions": [dict(m, operation=g["id"], operation_title=g["title"]) for g in MVM_OPERATIONS for m in g["missions"]], "lobbies": [_lobby_dict(conn, r, user["id"], smap) for r in rows], "reward_tokens": MVM_REWARD_TOKENS}
     finally:
         conn.close()
 
@@ -2652,20 +2726,20 @@ def mvm_lobby_create(body: MvmLobbyIn, user: dict = Depends(current_user)):
     name = re.sub(r'[\x00-\x1f"]', "", (body.name or "")).strip()[:40]
     if len(name) < 2:
         raise HTTPException(400, "Название лобби: минимум 2 символа")
-    op = _mvm_op((body.operation or "").strip().lower())
-    if not op:
-        raise HTTPException(400, "Неизвестная MvM-операция")
+    group, mission = _mvm_find(body.operation, body.mission)
+    if not group or not mission:
+        raise HTTPException(400, "Неизвестная MvM-операция или миссия")
     maxp = max(1, min(int(body.max_players or 6), 6))
     sid = 0
     addr = ""
     if user.get("is_admin"):
-        srv = admin_server_create(AdminServerIn(name=name, mode="mvm", map=op["map"], bots=0, max_players=maxp, privacy="public"), user)
+        srv = admin_server_create(AdminServerIn(name=name, mode="mvm", map=mission["map"], bots=0, max_players=maxp, privacy="public"), user)
         sid = int(srv.get("id") or 0)
         addr = srv.get("addr") or ""
     else:
-        addr = _mvm_fixed_addr(op["id"])
+        addr = _mvm_fixed_addr(mission["map"])
         if not addr:
-            raise HTTPException(403, "Эту операцию сейчас можно запустить только админу — выбери Mannworks, Coal Town или Mannhattan")
+            raise HTTPException(403, "Эту операцию сейчас можно запустить только админу — доступны запущенные MvM-серверы (Mannworks/Coal Town/Mannhattan)")
     if not addr:
         raise HTTPException(400, "Не удалось определить адрес сервера")
     conn = db()
@@ -2680,14 +2754,54 @@ def mvm_lobby_create(body: MvmLobbyIn, user: dict = Depends(current_user)):
             conn.execute(f"DELETE FROM custom_lobby_members WHERE lobby_id IN ({q})", ids)
             conn.execute(f"UPDATE custom_lobbies SET status='closed' WHERE id IN ({q})", ids)
         cur = conn.execute(
-            "INSERT INTO custom_lobbies(owner_id, name, mode, server_addr, operation, admin_server_id, max_players, created_at, status) VALUES(?,?,?,?,?,?,?,?, 'open')",
-            (user["id"], name, "mvm", addr, op["id"], sid, maxp, now),
+            "INSERT INTO custom_lobbies(owner_id, name, mode, server_addr, operation, mission, admin_server_id, max_players, created_at, status) VALUES(?,?,?,?,?,?,?,?,?, 'open')",
+            (user["id"], name, "mvm", addr, group["id"], mission["id"], sid, maxp, now),
         )
         lid = cur.lastrowid
         conn.execute("INSERT INTO custom_lobby_members(lobby_id, user_id, joined_at) VALUES(?,?,?)", (lid, user["id"], now))
         conn.commit()
         row = conn.execute("SELECT * FROM custom_lobbies WHERE id=?", (lid,)).fetchone()
         return _lobby_dict(conn, row, user["id"], _lobby_server_map())
+    finally:
+        conn.close()
+
+
+@app.post("/api/mvm/lobbies/{lobby_id}/claim")
+def mvm_lobby_claim(lobby_id: int, user: dict = Depends(current_user)):
+    conn = db()
+    try:
+        row = conn.execute("SELECT * FROM custom_lobbies WHERE id=? AND mode='mvm'", (lobby_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "MvM-лобби не найдено")
+        if row["status"] != "open":
+            raise HTTPException(400, "Лобби уже закрыто")
+        mem = conn.execute("SELECT 1 FROM custom_lobby_members WHERE lobby_id=? AND user_id=?", (lobby_id, user["id"])).fetchone()
+        if not mem:
+            raise HTTPException(403, "Ты не состоишь в этом MvM-лобби")
+        if conn.execute("SELECT 1 FROM mvm_rewards WHERE lobby_id=? AND user_id=?", (lobby_id, user["id"])).fetchone():
+            raise HTTPException(400, "Награда за эту операцию уже получена")
+        ph = ",".join("?" for _ in MVM_COSMETIC_KEYS)
+        cos_rows = conn.execute(f"SELECT * FROM items WHERE key IN ({ph})", MVM_COSMETIC_KEYS).fetchall()
+        wp_rows = conn.execute("SELECT * FROM items WHERE kind='weapon'").fetchall()
+        if not cos_rows or not wp_rows:
+            raise HTTPException(500, "Каталог предметов недоступен")
+        cos = random.choice(cos_rows)
+        wp = random.choice(wp_rows)
+        now = time.time()
+        # grant rewards
+        cur_tokens = int(user.get("tokens") or 0) + MVM_REWARD_TOKENS
+        conn.execute("UPDATE users SET tokens=tokens+? WHERE id=?", (MVM_REWARD_TOKENS, user["id"]))
+        conn.execute("INSERT INTO token_ledger(user_id, delta, reason, created_at) VALUES(?,?,?,?)",
+                     (user["id"], MVM_REWARD_TOKENS, f"Награда за MvM: {row['mission'] or row['operation']}", now))
+        conn.execute("INSERT INTO inventories(user_id, item_key, acquired_at, source) VALUES(?,?,?, 'mvm')", (user["id"], cos["key"], now))
+        conn.execute("INSERT INTO inventories(user_id, item_key, acquired_at, source) VALUES(?,?,?, 'mvm')", (user["id"], wp["key"], now))
+        conn.execute("INSERT INTO mvm_rewards(lobby_id, user_id, tokens, cosmetic_key, weapon_key, mission, claimed_at) VALUES(?,?,?,?,?,?,?)",
+                     (lobby_id, user["id"], MVM_REWARD_TOKENS, cos["key"], wp["key"], row["mission"] or "", now))
+        conn.commit()
+        return {
+            "ok": True, "tokens": MVM_REWARD_TOKENS, "tokens_balance": cur_tokens,
+            "cosmetic": row_item(cos), "weapon": row_item(wp),
+        }
     finally:
         conn.close()
 
@@ -2724,7 +2838,9 @@ def _lobby_dict(conn, row, viewer_id: int, smap: dict):
         "id": row["id"], "name": row["name"], "mode": row["mode"],
         "mode_label": LOBBY_MODES.get(row["mode"], row["mode"]),
         "operation": (row["operation"] if "operation" in row.keys() else ""),
-        "operation_label": ((_mvm_op(row["operation"] if "operation" in row.keys() else "") or {}).get("title", "")),
+        "mission": (row["mission"] if "mission" in row.keys() else ""),
+        "operation_label": ((_mvm_find(row["operation"] if "operation" in row.keys() else "", row["mission"] if "mission" in row.keys() else "")[0] or {}).get("title", "")),
+        "mission_label": ((_mvm_find(row["operation"] if "operation" in row.keys() else "", row["mission"] if "mission" in row.keys() else "")[1] or {}).get("title", "")),
         "server_addr": row["server_addr"], "server": server,
         "max_players": row["max_players"], "created_at": row["created_at"],
         "owner": public_user(owner) if owner else None, "members": members,

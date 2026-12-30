@@ -48,7 +48,8 @@ const S = {
   adminItemQuery: '',
   adminGiveTarget: '',
   lobbies: [],
-  mvm: { operations: [], lobbies: [] },
+  mvm: { operations: [], missions: [], lobbies: [], reward_tokens: 500 },
+  mvmReward: null,
   invites: { pending: [] },
   forum: { list: { threads: [], total: 0 }, thread: null },
   forumOpenId: null,
@@ -726,7 +727,7 @@ function playTab() {
     '<div class="row" style="margin-bottom:8px"><span class="muted small">Клиент:</span>' +
     '<button class="btn btn-sm js-dl-win' + (linux ? '' : ' btn-primary') + '" onclick="setClientOS(\'windows\')">Windows</button>' +
     '<button class="btn btn-sm js-dl-linux' + (linux ? ' btn-primary' : '') + '" onclick="setClientOS(\'linux\')">Linux</button>' +
-    '<a class="btn btn-sm js-dl-link" style="margin-left:auto" href="' + (linux ? '/files/mannco/launcher/MannCoLegacy-linux-x86_64.tar.gz' : '/files/mannco/launcher/MannCoLegacy.exe?v=20261252') + '" download>' + (linux ? 'Скачать лаунчер для Linux (x86_64)' : 'Скачать лаунчер для Windows') + '</a></div>' +
+    '<a class="btn btn-sm js-dl-link" style="margin-left:auto" href="' + (linux ? '/files/mannco/launcher/MannCoLegacy-linux-x86_64.tar.gz' : '/files/mannco/launcher/MannCoLegacy.exe?v=20261253') + '" download>' + (linux ? 'Скачать лаунчер для Linux (x86_64)' : 'Скачать лаунчер для Windows') + '</a></div>' +
     '<div class="muted small js-dl-hint" style="margin-bottom:10px">' + (linux
       ? 'Linux: <code>tar xzf MannCoLegacy-linux-x86_64.tar.gz</code>, затем <code>cd MannCoLegacy && ./install.sh</code>. Нативный клиент <b>hl2_linux</b> + Goldberg, без Wine.'
       : 'Windows: лаунчер сам скачает игру и настроит <b>hl2.exe</b> + Goldberg.') + '</div>' +
@@ -870,18 +871,30 @@ async function closeLobby(id) {
 
 // ---------------------------------------------------------------- MVM
 function mvmTab() {
-  const ops = (S.mvm && S.mvm.operations) || [];
+  const groups = (S.mvm && S.mvm.operations) || [];
+  const missions = (S.mvm && S.mvm.missions) || [];
   const lobbies = (S.mvm && S.mvm.lobbies) || [];
-  let html = '<h2 class="page-title">MvM <small>кооперативные операции против роботов · лобби и выбор операции</small></h2>';
+  let html = '<h2 class="page-title">MvM <small>кооперативные операции против роботов · выбор операции и лобби</small></h2>';
+  if (S.mvmReward) {
+    const r = S.mvmReward;
+    html += '<div class="card" style="margin-bottom:14px;border-color:#6d5a2e;background:#2a2416">' +
+      '<h3 class="section" style="margin-top:0">Награда за MvM-операцию</h3>' +
+      '<div class="row"><span class="pill">+' + r.tokens + ' жетонов</span>' +
+      '<span class="pill">Шапка: ' + esc(r.cosmetic ? r.cosmetic.name : '') + '</span>' +
+      '<span class="pill">Оружие: ' + esc(r.weapon ? r.weapon.name : '') + '</span></div>' +
+      '<div class="muted small" style="margin-top:6px">Баланс: ' + (r.tokens_balance != null ? r.tokens_balance + ' ж.' : '') + ' · предметы добавлены в инвентарь</div></div>';
+  }
   html += '<div class="card" style="margin-bottom:14px"><h3 class="section" style="margin-top:0">Создать MvM-лобби</h3>' +
     '<div class="row"><input id="mvmName" placeholder="Название лобби" maxlength="40" style="flex:1;min-width:180px">' +
-    '<select id="mvmOp" style="min-width:240px">' +
-    ops.map(o => '<option value="' + esc(o.id) + '">' + esc(o.title) + ' · ' + esc(o.note || '') + '</option>').join('') +
+    '<select id="mvmMission" style="min-width:300px">' +
+    groups.map(g => '<optgroup label="Операция «' + esc(g.title) + '»">' +
+      (g.missions || []).map(m => '<option value="' + esc(m.id) + '">' + esc(m.map_title) + ' · ' + esc(m.title) + '</option>').join('') +
+      '</optgroup>').join('') +
     '</select>' +
     '<input id="mvmMax" type="number" min="1" max="6" value="6" style="width:84px" title="Макс. игроков">' +
     '<button class="btn btn-primary" onclick="createMvmLobby()">Создать лобби</button></div>' +
-    '<div class="muted small" style="margin-top:6px">Выбери операцию (Mannworks, Coal Town, Decoy, Big Rock, Mannhattan, Rottenburg, Ghost Town). Админ запускает отдельный сервер под выбранную операцию; остальные игроки могут создать лобби на уже запущенной операции и присоединиться. В лобби появится команда connect для подключения в TF2.</div>' +
-    '<div class="row" style="margin-top:10px">' + ops.map(o => '<span class="pill" title="' + esc(o.note || '') + '">' + esc(o.title) + '</span>').join('') + '</div></div>';
+    '<div class="muted small" style="margin-top:6px">Выбери операцию и миссию (Шлифовка шестерёнок, Два города, Инже-мех, Стальной капкан, Разлив нефти). Админ запускает отдельный сервер под выбранную карту; остальные игроки могут создать лобби на уже запущенных MvM-серверах (Mannworks / Coal Town / Mannhattan) и присоединиться. По завершении миссии каждый участник лобби может получить награду: +' + ((S.mvm && S.mvm.reward_tokens) || 500) + ' жетонов, случайную MvM-шапку (косметику) и случайное оружие.</div>' +
+    '<div class="row" style="margin-top:10px">' + groups.map(g => '<span class="pill" title="' + esc(g.note || '') + '">' + esc(g.title) + ' · ' + (g.missions || []).length + ' миссий</span>').join('') + '</div></div>';
   if (!lobbies.length) {
     html += '<div class="empty-box">Открытых MvM-лобби нет. Создай первое и выбери операцию!</div>';
   } else {
@@ -891,6 +904,7 @@ function mvmTab() {
       const full = l.member_count >= l.max_players;
       html += '<div class="card">' +
         '<div class="row"><span class="pill">MvM</span>' + (l.operation_label ? '<span class="pill">' + esc(l.operation_label) + '</span>' : '') +
+        (l.mission_label ? '<span class="pill">' + esc(l.mission_label) + '</span>' : '') +
         '<span class="pill"><span class="online-dot ' + (srv.online ? 'on' : '') + '"></span>' + (srv.online ? 'онлайн' : 'офлайн') + '</span>' +
         '<span class="muted small" style="margin-left:auto">' + fmtDate(l.created_at) + '</span></div>' +
         '<div class="srv-name" style="margin-top:6px">' + esc(l.name) + '</div>' +
@@ -905,6 +919,7 @@ function mvmTab() {
               ? '<button class="btn btn-red btn-sm" onclick="closeLobby(' + l.id + ')">Закрыть лобби</button>'
               : '<button class="btn btn-ghost btn-sm" onclick="leaveLobby(' + l.id + ')">Выйти из лобби</button>')
           : (full ? '<span class="pill">лобби заполнено</span>' : '<button class="btn btn-primary btn-sm" onclick="joinLobby(' + l.id + ')">Присоединиться</button>')) +
+        (l.is_member && srv.online ? '<button class="btn btn-sm" onclick="claimMvm(' + l.id + ')">Получить награду за операцию</button>' : '') +
         '</div></div>';
     });
     html += '</div>';
@@ -913,12 +928,20 @@ function mvmTab() {
 }
 async function createMvmLobby() {
   const name = ($('mvmName') && $('mvmName').value || '').trim();
-  const operation = ($('mvmOp') && $('mvmOp').value) || 'mvm_mannworks';
+  const mission = ($('mvmMission') && $('mvmMission').value) || 'gg_mannworks_machineslaughter';
   const max_players = Math.max(1, Math.min(6, parseInt(($('mvmMax') && $('mvmMax').value) || '6', 10) || 6));
   if (name.length < 2) { showToast('Введи название лобби (минимум 2 символа)'); return; }
   try {
-    await api('/api/mvm/lobbies', { method: 'POST', body: { name, operation, max_players } });
+    await api('/api/mvm/lobbies', { method: 'POST', body: { name, mission, max_players } });
     showToast('MvM-лобби создано — сервер запускается');
+    await refreshLobbies();
+  } catch (e) { showToast(e.message); }
+}
+async function claimMvm(id) {
+  try {
+    S.mvmReward = await api('/api/mvm/lobbies/' + id + '/claim', { method: 'POST', body: {} });
+    showToast('Награда получена: +' + S.mvmReward.tokens + ' жетонов, шапка и оружие');
+    try { await Promise.all([loadMe(), loadInventory(), loadWallet(), loadStats()]); } catch (e) { /* ignore */ }
     await refreshLobbies();
   } catch (e) { showToast(e.message); }
 }
@@ -2052,7 +2075,7 @@ function setClientOS(os) {
   localStorage.setItem('mcl_client_os', S.clientOS);
   const linux = S.clientOS === 'linux';
   document.querySelectorAll('.js-dl-link').forEach(a => {
-    a.href = linux ? '/files/mannco/launcher/MannCoLegacy-linux-x86_64.tar.gz' : '/files/mannco/launcher/MannCoLegacy.exe?v=20261252';
+    a.href = linux ? '/files/mannco/launcher/MannCoLegacy-linux-x86_64.tar.gz' : '/files/mannco/launcher/MannCoLegacy.exe?v=20261253';
     a.textContent = linux ? 'Скачать лаунчер для Linux (x86_64)' : 'Скачать лаунчер для Windows';
   });
   document.querySelectorAll('.js-dl-hint').forEach(el => {
@@ -2064,7 +2087,7 @@ function setClientOS(os) {
   document.querySelectorAll('.js-dl-linux').forEach(b => b.classList.toggle('btn-primary', linux));
 }
 function androidTab() {
-  const apk = '/files/mannco/android/MannCoLegacy.apk?v=20261252';
+  const apk = '/files/mannco/android/MannCoLegacy.apk?v=20261253';
   const feats = [
     ['🎮', 'Играть', 'Публичные серверы, приватные серверы админов, приглашения (принять / отклонить) и команда connect в один тап'],
     ['🎒', 'Предметы', 'Инвентарь с поиском и сортировкой, магазин, дропы с таймером и маркет (покупка, продажа, снятие лотов)'],
