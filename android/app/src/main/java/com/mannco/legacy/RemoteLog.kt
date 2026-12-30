@@ -20,7 +20,7 @@ object RemoteLog {
     private val lock = Any()
 
     @Volatile
-    private var appVersion = "1.1.4"
+    private var appVersion = "1.2.0"
 
     @Volatile
     private var deviceDesc = ""

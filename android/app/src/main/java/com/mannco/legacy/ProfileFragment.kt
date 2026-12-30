@@ -234,8 +234,11 @@ class ProfileFragment : Fragment() {
                 (activity as? MainActivity)?.openTab(R.id.nav_admin)
             }, top = 10)
         }
+        box.add(ctx.btn("Проверить обновление", 1) {
+            (activity as? MainActivity)?.checkUpdates(true)
+        }, top = 6)
         box.add(ctx.btn("Выйти из аккаунта", 2) { confirmLogout() }, top = 6)
-        box.add(ctx.tv("MannCo Legacy для Android · v1.1.4", 10f, C.muted), top = 10)
+        box.add(ctx.tv("MannCo Legacy для Android · v1.2.0", 10f, C.muted), top = 10)
         return box
     }
 

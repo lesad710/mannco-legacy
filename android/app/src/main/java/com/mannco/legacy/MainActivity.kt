@@ -1,9 +1,14 @@
 package com.mannco.legacy
 
+import android.content.ClipData
+import android.content.Intent
 import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -11,15 +16,20 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
     private var tokenChip: TextView? = null
@@ -27,6 +37,12 @@ class MainActivity : AppCompatActivity() {
     private var isAdmin = false
     private val uiHandler = Handler(Looper.getMainLooper())
     private var authTicker: Runnable? = null
+
+    // auto-update state
+    private var updateChecking = false
+    private var skippedUpdateVersion: String? = null
+    private var progressDialog: AlertDialog? = null
+    private var pendingInstall: File? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,7 +54,24 @@ class MainActivity : AppCompatActivity() {
         }
         RemoteLog.log("Main", "onCreate token=${Api.isLoggedIn()}")
         if (Api.isLoggedIn()) showMain() else showAuth()
-        window.decorView.post { checkCrashReport() }
+        window.decorView.post {
+            if (!checkCrashReport()) checkUpdates(false)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val pending = pendingInstall
+        if (pending != null && (Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls())) {
+            pendingInstall = null
+            window.decorView.postDelayed({ launchInstaller(pending) }, 250)
+        }
+    }
+
+    override fun onDestroy() {
+        progressDialog?.dismiss()
+        progressDialog = null
+        super.onDestroy()
     }
 
     // ---------------------------------------------------------------- auth
@@ -304,11 +337,153 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------------------------------------------------------------- crash report
-    private fun checkCrashReport() {
+    // ---------------------------------------------------------------- auto-update
+    /** Checks /api/launcher/version?platform=android; downloads and opens the system installer. */
+    fun checkUpdates(manual: Boolean = false) {
+        if (updateChecking) {
+            if (manual) toast("Проверка обновлений уже идёт…")
+            return
+        }
+        updateChecking = true
+        lifecycleScope.launch {
+            try {
+                val info = Updater.fetchUpdate(this@MainActivity)
+                val cur = Updater.currentVersion(this@MainActivity)
+                RemoteLog.log("Update", "check manual=$manual current=$cur remote=${info?.version ?: "none"}")
+                if (info == null) {
+                    if (manual) toast("Установлена последняя версия ($cur)")
+                } else if (manual || skippedUpdateVersion != info.version) {
+                    showUpdateDialog(info, cur)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                RemoteLog.log("Update", "check failed: ${e.javaClass.name}: ${e.message}")
+                if (manual) toast("Не удалось проверить обновления: ${e.message ?: "нет связи"}")
+            } finally {
+                updateChecking = false
+            }
+        }
+    }
+
+    private fun showUpdateDialog(info: UpdateInfo, current: String) {
+        if (isFinishing || isDestroyed) return
+        val notes = info.notes.trim().take(1500)
+        val msg = buildString {
+            append("Текущая версия: $current\n")
+            append("Новая версия: ${info.version}\n")
+            if (info.size > 0) append("Размер: ${String.format(java.util.Locale.US, "%.1f", info.size / 1048576.0)} МБ\n")
+            if (notes.isNotEmpty()) {
+                append("\n")
+                append(notes)
+            }
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Доступно обновление ${info.version}")
+            .setMessage(msg)
+            .setPositiveButton("Обновить") { _, _ -> startUpdateDownload(info) }
+            .setNegativeButton("Позже") { _, _ -> skippedUpdateVersion = info.version }
+            .setOnCancelListener { skippedUpdateVersion = info.version }
+            .show()
+    }
+
+    private fun startUpdateDownload(info: UpdateInfo) {
+        if (progressDialog != null || isFinishing || isDestroyed) return
+        val box = vbox(18, 14)
+        val label = tv("Загрузка… 0%", 12f, C.dim)
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        bar.max = 100
+        bar.progress = 0
+        box.add(label)
+        box.add(bar, top = 8)
+        val dlg = MaterialAlertDialogBuilder(this)
+            .setTitle("Загрузка обновления ${info.version}")
+            .setView(box)
+            .setCancelable(false)
+            .show()
+        progressDialog = dlg
+        RemoteLog.log("Update", "download start ${info.version}")
+        lifecycleScope.launch {
+            try {
+                val file = Updater.download(this@MainActivity, info) { pct ->
+                    runOnUiThread {
+                        if (progressDialog === dlg && !isFinishing && !isDestroyed) {
+                            bar.progress = pct
+                            label.text = if (pct >= 100) "Готово, открываем установщик…" else "Загрузка… $pct%"
+                        }
+                    }
+                }
+                if (progressDialog === dlg) {
+                    dlg.dismiss()
+                    progressDialog = null
+                }
+                if (isFinishing || isDestroyed) return@launch
+                RemoteLog.log("Update", "downloaded ${file.name} ${file.length()} bytes")
+                installApk(file)
+            } catch (e: CancellationException) {
+                if (progressDialog === dlg) {
+                    dlg.dismiss()
+                    progressDialog = null
+                }
+                throw e
+            } catch (e: Exception) {
+                if (progressDialog === dlg) {
+                    dlg.dismiss()
+                    progressDialog = null
+                }
+                RemoteLog.log("Update", "download failed: ${e.javaClass.name}: ${e.message}")
+                if (isFinishing || isDestroyed) return@launch
+                MaterialAlertDialogBuilder(this@MainActivity)
+                    .setTitle("Не удалось скачать обновление")
+                    .setMessage(e.message ?: "Проверь подключение к интернету и попробуй ещё раз.")
+                    .setPositiveButton("Повторить") { _, _ -> startUpdateDownload(info) }
+                    .setNegativeButton("Закрыть", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun installApk(file: File) {
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            pendingInstall = file
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Разрешите установку обновления")
+                .setMessage("Android требует разрешить установку приложений из этого источника. Откроются настройки — включи «Разрешить установку из этого источника» и вернись в приложение, установка начнётся автоматически.")
+                .setPositiveButton("Открыть настройки") { _, _ ->
+                    try {
+                        startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                    } catch (e: Exception) {
+                        pendingInstall = null
+                        toast("Не удалось открыть настройки: ${e.message}")
+                    }
+                }
+                .setNegativeButton("Отмена") { _, _ -> pendingInstall = null }
+                .show()
+            return
+        }
+        launchInstaller(file)
+    }
+
+    private fun launchInstaller(file: File) {
         try {
-            val f = java.io.File(filesDir, "last_crash.txt")
-            if (!f.exists()) return
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val intent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            intent.clipData = ClipData.newRawUri("apk", uri)
+            startActivity(intent)
+            RemoteLog.log("Update", "installer opened ${file.name}")
+        } catch (e: Exception) {
+            RemoteLog.log("Update", "installer error: ${e.javaClass.name}: ${e.message}")
+            toast("Не удалось открыть установщик: ${e.message}")
+        }
+    }
+
+    // ---------------------------------------------------------------- crash report
+    private fun checkCrashReport(): Boolean {
+        try {
+            val f = File(filesDir, "last_crash.txt")
+            if (!f.exists()) return false
             val text = f.readText().take(6000)
             f.delete()
             val tv = tv(text, 10f, C.dim)
@@ -327,9 +502,10 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton("Скопировать") { _, _ -> copyText(text) }
                 .setNegativeButton("Закрыть", null)
                 .show()
+            return true
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) {
-            // ignore
+            return false
         }
     }
 }
