@@ -24,7 +24,7 @@ const COL_ACCENT2: Color32 = Color32::from_rgb(0xe6, 0xb2, 0x4c);
 const COL_OK: Color32 = Color32::from_rgb(0x8a, 0xb8, 0x5c);
 const COL_BAD: Color32 = Color32::from_rgb(0xd9, 0x61, 0x4f);
 const COL_DARK_TXT: Color32 = Color32::from_rgb(0x1c, 0x10, 0x08);
-pub const LAUNCHER_VERSION: &str = "1.7.22";
+pub const LAUNCHER_VERSION: &str = "1.7.23";
 
 fn version_gt(a: &str, b: &str) -> bool {
     let pa: Vec<u64> = a.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).filter_map(|s| s.parse().ok()).collect();

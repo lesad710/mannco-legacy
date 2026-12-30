@@ -233,7 +233,7 @@ class ProfileFragment : Fragment() {
             }, top = 10)
         }
         box.add(ctx.btn("Выйти из аккаунта", 2) { confirmLogout() }, top = 6)
-        box.add(ctx.tv("MannCo Legacy для Android · v1.1.0", 10f, C.muted), top = 10)
+        box.add(ctx.tv("MannCo Legacy для Android · v1.1.1", 10f, C.muted), top = 10)
         return box
     }
 
