@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="nav_selected">#FBF3E2</color>
+    <color name="nav_default">#8C7F6C</color>
+    <color name="accent">#CF6A32</color>
+    <color name="accent_soft">#33CF6A32</color>
+</resources>

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MannCo Legacy — Team Fortress 2</title>
+<link rel="icon" href="/static/img/tf2_logo.png">
+<link rel="stylesheet" href="/static/style.css?v=20261246">
+</head>
+<body>
+<div id="loginView" class="login-wrap">
+  <div class="login-card">
+    <div class="login-brand">
+      <img class="tf2-logo-lg" src="/static/img/tf2_logo.png" alt="Team Fortress 2">
+      <div class="brand-row">
+        <div class="brand-title">MannCo Legacy</div>
+        <div class="brand-sub">Свой Steam для Team Fortress 2 · 2015</div>
+      </div>
+    </div>
+    <div class="auth-tabs">
+      <button id="tabLogin" class="auth-tab active" type="button" onclick="switchAuth('login')">Вход</button>
+      <button id="tabReg" class="auth-tab" type="button" onclick="switchAuth('reg')">Регистрация</button>
+    </div>
+    <form id="authForm" onsubmit="submitAuth(event)">
+      <label>Логин
+        <input id="authUser" autocomplete="username" placeholder="например, lesad" required minlength="3" maxlength="20">
+      </label>
+      <label id="regDisplayWrap" class="hidden">Ник в игре
+        <input id="authDisplay" maxlength="24" placeholder="как тебя звать в TF2">
+      </label>
+      <label>Пароль
+        <input id="authPass" type="password" autocomplete="current-password" required minlength="4">
+      </label>
+      <label id="authCodeWrap" class="hidden">Код 2FA (если включена)
+        <input id="authCode" autocomplete="one-time-code" placeholder="6 цифр из приложения или код восстановления" maxlength="14">
+      </label>
+      <button class="btn btn-primary btn-block" type="submit" id="authSubmit">Войти</button>
+      <div class="auth-msg" id="authMsg"></div>
+    </form>
+    <div class="login-foot">Новый аккаунт: 500 жетонов и первый дроп
+      <div style="margin-top:8px">
+        <span class="muted small" style="display:block;margin-bottom:4px">Скачать лаунчер:</span>
+        <button type="button" class="btn btn-sm js-dl-win" onclick="setClientOS('windows')">Windows</button>
+        <button type="button" class="btn btn-sm js-dl-linux" onclick="setClientOS('linux')">Linux</button>
+        <div style="margin-top:6px"><a class="js-dl-link" href="/files/mannco/launcher/MannCoLegacy.exe?v=20261246" download style="color:var(--accent);font-weight:600">Скачать лаунчер для Windows</a></div>
+        <div class="muted small js-dl-hint" style="margin-top:4px"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="appView" class="hidden">
+  <header class="topbar">
+    <div class="brand" onclick="go('play')" title="На главную">
+      <img class="tf2-logo" src="/static/img/tf2_logo.png" alt="Team Fortress 2">
+      <span class="brand-sep"></span>
+      <span class="brand-title">MannCo Legacy</span>
+    </div>
+    <nav id="nav" class="nav"></nav>
+    <div class="top-right">
+      <button class="chip tokens" onclick="go('wallet')" title="Жетоны"><i class="coin"></i><b id="tokenBal">0</b></button>
+      <div class="chip user" id="userChip" onclick="go('friends')"></div>
+      <button class="icon-btn" onclick="doLogout()" title="Выйти" aria-label="Выйти">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      </button>
+    </div>
+  </header>
+  <main id="content" class="content"></main>
+</div>
+<div id="modalRoot"></div>
+<div id="toast" class="toast"></div>
+<script src="/static/app.js?v=20261246"></script>
+</body>
+</html>

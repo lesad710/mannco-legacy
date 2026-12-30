@@ -1,0 +1,11 @@
+target/
+build/
+.gradle/
+.idea/
+*.jks
+__pycache__/
+*.pyc
+*.db
+*.apk
+*.exe
+node_modules/

@@ -1,0 +1,8 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/nav_play" android:icon="@drawable/ic_play" android:title="РРіСЂР°С‚СЊ" />
+    <item android:id="@+id/nav_items" android:icon="@drawable/ic_items" android:title="РџСЂРµРґРјРµС‚С‹" />
+    <item android:id="@+id/nav_social" android:icon="@drawable/ic_social" android:title="Р›СЋРґРё" />
+    <item android:id="@+id/nav_profile" android:icon="@drawable/ic_profile" android:title="РџСЂРѕС„РёР»СЊ" />
+    <item android:id="@+id/nav_admin" android:icon="@drawable/ic_admin" android:title="РђРґРјРёРЅ" />
+</menu>

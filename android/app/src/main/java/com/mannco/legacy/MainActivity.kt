@@ -1,0 +1,312 @@
+package com.mannco.legacy
+
+import android.graphics.Typeface
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+class MainActivity : AppCompatActivity() {
+    private var tokenChip: TextView? = null
+    private var bottomNav: BottomNavigationView? = null
+    private var isAdmin = false
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private var authTicker: Runnable? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Api.init(this)
+        Api.onUnauthorized = {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) showAuth()
+            }
+        }
+        if (Api.isLoggedIn()) showMain() else showAuth()
+        window.decorView.post { checkCrashReport() }
+    }
+
+    // ---------------------------------------------------------------- auth
+    private fun stopAuthTicker() {
+        authTicker?.let { uiHandler.removeCallbacks(it) }
+        authTicker = null
+    }
+
+    private fun showAuth() {
+        stopAuthTicker()
+        tokenChip = null
+        bottomNav = null
+        isAdmin = false
+        val scroll = ScrollView(this)
+        scroll.setBackgroundColor(C.bg)
+        scroll.isFillViewport = true
+        val root = vbox(22, 24)
+        root.gravity = Gravity.CENTER_HORIZONTAL
+        scroll.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val logo = ImageView(this)
+        logo.setImageResource(R.mipmap.ic_launcher)
+        logo.scaleType = ImageView.ScaleType.FIT_CENTER
+        root.add(logo, w = d(96), h = d(96), top = 18)
+        root.add(tv("MannCo Legacy", 21f, C.text, bold = true), w = ViewGroup.LayoutParams.WRAP_CONTENT, top = 12)
+        root.add(tv("Свой Steam для Team Fortress 2 · 2015", 11.5f, C.muted), w = ViewGroup.LayoutParams.WRAP_CONTENT, top = 4)
+
+        var isLogin = true
+        val tabLogin = tv("Вход", 12.5f, C.accentInk, bold = true)
+        val tabReg = tv("Регистрация", 12.5f, C.text, bold = true)
+        for (t in listOf(tabLogin, tabReg)) {
+            t.gravity = Gravity.CENTER
+            t.setPadding(d(10), d(11), d(10), d(11))
+        }
+        val tabs = hrow()
+        tabs.gravity = Gravity.CENTER
+        tabs.add(tabLogin, weight = 1f, end = 4)
+        tabs.add(tabReg, weight = 1f, start = 4)
+        root.add(tabs, top = 20)
+
+        val user = input("Логин", inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+        user.isSingleLine = true
+        val display = input("Ник в игре (как звать в TF2)")
+        val pass = input("Пароль", inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val code = input("Код 2FA (6 цифр или код восстановления)")
+        val codeHint = tv("", 11f, C.accent)
+        codeHint.visibility = View.GONE
+        val msg = tv("", 11.5f, C.bad)
+        msg.gravity = Gravity.CENTER
+        val submit = btn("Войти", 0) {}
+        submit.textSize = 13.5f
+        submit.setPadding(d(14), d(13), d(14), d(13))
+
+        root.add(user, top = 18)
+        root.add(display, top = 10)
+        root.add(pass, top = 10)
+        root.add(code, top = 10)
+        root.add(codeHint, top = 6)
+        root.add(msg, top = 8)
+        root.add(submit, top = 6)
+
+        var needs2fa = false
+        code.visibility = View.GONE
+
+        fun applyMode() {
+            tabLogin.background = if (isLogin) roundedBg(C.accent, 8f) else roundedBg(0xFF261F19.toInt(), 8f, C.line, 1.2f)
+            tabReg.background = if (!isLogin) roundedBg(C.accent, 8f) else roundedBg(0xFF261F19.toInt(), 8f, C.line, 1.2f)
+            tabLogin.setTextColor(if (isLogin) C.accentInk else C.text)
+            tabReg.setTextColor(if (!isLogin) C.accentInk else C.text)
+            display.visibility = if (isLogin) View.GONE else View.VISIBLE
+            submit.text = if (isLogin) "Войти" else "Создать аккаунт"
+            msg.text = ""
+        }
+
+        fun startAuthTicker(username: String) {
+            stopAuthTicker()
+            val secret = TwoFaStore.getSecret(username)
+            if (secret == null) {
+                codeHint.text = "Введи 6-значный код из приложения MannCo Legacy (Профиль → Двухфакторная аутентификация) или код восстановления"
+                return
+            }
+            val r = object : Runnable {
+                override fun run() {
+                    val c = Totp.code(secret)
+                    code.setText(c)
+                    codeHint.text = "Код из приложения: $c · обновится через ${Totp.secondsLeft()} с"
+                    uiHandler.postDelayed(this, 1000)
+                }
+            }
+            authTicker = r
+            uiHandler.post(r)
+        }
+
+        applyMode()
+        tabLogin.setOnClickListener { isLogin = true; applyMode() }
+        tabReg.setOnClickListener { isLogin = false; applyMode() }
+        submit.setOnClickListener {
+            lifecycleScope.launch {
+                try {
+                    val u = user.text.toString().trim()
+                    val p = pass.text.toString()
+                    if (u.length < 3) { msg.setTextColor(C.bad); msg.text = "Логин минимум 3 символа"; return@launch }
+                    if (p.length < 4) { msg.setTextColor(C.bad); msg.text = "Пароль минимум 4 символа"; return@launch }
+                    val body = JSONObject().put("username", u).put("password", p)
+                    if (!isLogin) {
+                        val dn = display.text.toString().trim()
+                        if (dn.isNotEmpty()) body.put("display_name", dn)
+                    }
+                    val codeVal = code.text.toString().trim()
+                    if (needs2fa && codeVal.isEmpty()) {
+                        msg.setTextColor(C.bad)
+                        msg.text = "Введи код двухфакторной аутентификации"
+                        return@launch
+                    }
+                    if (codeVal.isNotEmpty()) body.put("code", codeVal)
+                    msg.text = ""
+                    submit.isEnabled = false
+                    val res = Api.post(if (isLogin) "/api/login" else "/api/register", body, auth = false)
+                    if (res.b("twofa_required")) {
+                        needs2fa = true
+                        code.visibility = View.VISIBLE
+                        codeHint.visibility = View.VISIBLE
+                        msg.setTextColor(C.accent)
+                        msg.text = "Нужен код двухфакторной аутентификации"
+                        submit.isEnabled = true
+                        startAuthTicker(u)
+                        return@launch
+                    }
+                    val tk = res.s("token")
+                    if (tk.isEmpty()) {
+                        msg.setTextColor(C.bad)
+                        msg.text = "Не удалось войти"
+                        submit.isEnabled = true
+                        return@launch
+                    }
+                    val me = res.o("user")
+                    if (me != null && me.b("twofa_enabled")) {
+                        // keep the secret already stored locally; nothing else to do
+                    }
+                    Api.saveToken(tk)
+                    showMain()
+                    val w = res.o("welcome_drop")
+                    if (w != null) toast("Первый дроп: ${w.s("name")}")
+                } catch (e: Exception) {
+                    msg.setTextColor(C.bad)
+                    msg.text = e.message ?: "Ошибка входа"
+                    submit.isEnabled = true
+                }
+            }
+        }
+
+        root.add(tv("MannCo Legacy · Team Fortress 2 (build 2959078)", 10.5f, C.muted), w = ViewGroup.LayoutParams.WRAP_CONTENT, top = 26)
+        setContentView(scroll)
+    }
+
+    // ---------------------------------------------------------------- main shell
+    private fun showMain() {
+        stopAuthTicker()
+        setContentView(R.layout.activity_main)
+        tokenChip = findViewById(R.id.tokenChip)
+        bottomNav = findViewById(R.id.bottomNav)
+        val logout = findViewById<TextView>(R.id.logoutBtn)
+        logout.setOnClickListener { doLogout() }
+        bottomNav?.setOnItemSelectedListener { item ->
+            when (item.itemId) {
+                R.id.nav_play -> { showFragment(PlayFragment()); true }
+                R.id.nav_items -> { showFragment(ItemsFragment()); true }
+                R.id.nav_social -> { showFragment(SocialFragment()); true }
+                R.id.nav_profile -> { showFragment(ProfileFragment()); true }
+                R.id.nav_admin -> { showFragment(AdminFragment()); true }
+                else -> false
+            }
+        }
+        bottomNav?.selectedItemId = R.id.nav_play
+        if (supportFragmentManager.findFragmentById(R.id.content) == null) showFragment(PlayFragment())
+        refreshMe()
+    }
+
+    private fun showFragment(f: Fragment) {
+        supportFragmentManager.beginTransaction().replace(R.id.content, f).commitAllowingStateLoss()
+    }
+
+    fun openTab(itemId: Int) {
+        val nav = bottomNav ?: return
+        if (nav.selectedItemId == itemId) {
+            when (itemId) {
+                R.id.nav_play -> showFragment(PlayFragment())
+                R.id.nav_items -> showFragment(ItemsFragment())
+                R.id.nav_social -> showFragment(SocialFragment())
+                R.id.nav_profile -> showFragment(ProfileFragment())
+                R.id.nav_admin -> showFragment(AdminFragment())
+            }
+        } else {
+            nav.selectedItemId = itemId
+        }
+    }
+
+    fun refreshMe() {
+        lifecycleScope.launch {
+            try {
+                applyMe(Api.getObj("/api/me"))
+            } catch (e: Exception) {
+                // ignore (401 handled by Api.onUnauthorized)
+            }
+        }
+    }
+
+    fun applyMe(me: JSONObject) {
+        tokenChip?.text = "${me.i("tokens")} ж."
+        isAdmin = me.b("is_admin")
+        val item = bottomNav?.menu?.findItem(R.id.nav_admin)
+        if (item != null) item.isVisible = isAdmin
+        if (!isAdmin && bottomNav?.selectedItemId == R.id.nav_admin) {
+            bottomNav?.selectedItemId = R.id.nav_play
+        }
+    }
+
+    fun updateTokens(n: Int) {
+        tokenChip?.text = "$n ж."
+    }
+
+    private fun doLogout() {
+        lifecycleScope.launch {
+            try {
+                Api.post("/api/logout")
+            } catch (e: Exception) {
+                // ignore
+            }
+            Api.saveToken(null)
+            showAuth()
+        }
+    }
+
+    fun openUserProfile(userId: Int, fallback: JSONObject?) {
+        lifecycleScope.launch {
+            try {
+                val resp = Api.getObj("/api/users/$userId/inventory")
+                showUserDialog(this@MainActivity, resp)
+            } catch (e: Exception) {
+                toast(e.message ?: "Не удалось загрузить профиль")
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- crash report
+    private fun checkCrashReport() {
+        try {
+            val f = java.io.File(filesDir, "last_crash.txt")
+            if (!f.exists()) return
+            val text = f.readText().take(6000)
+            f.delete()
+            val tv = tv(text, 10f, C.dim)
+            tv.setTypeface(Typeface.MONOSPACE)
+            tv.setTextIsSelectable(true)
+            val box = vbox(14, 12)
+            box.add(tv)
+            val scroll = ScrollView(this)
+            scroll.setBackgroundColor(C.bg)
+            scroll.addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            val h = (resources.displayMetrics.heightPixels * 0.55).toInt()
+            scroll.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h)
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Прошлый запуск завершился ошибкой")
+                .setView(scroll)
+                .setPositiveButton("Скопировать") { _, _ -> copyText(text) }
+                .setNegativeButton("Закрыть", null)
+                .show()
+        } catch (e: Exception) {
+            // ignore
+        }
+    }
+}

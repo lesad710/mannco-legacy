@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MannCo" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#CF6A32</item>
+        <item name="colorOnPrimary">#1C1008</item>
+        <item name="colorSurface">#231E19</item>
+        <item name="colorOnSurface">#F2E8D5</item>
+        <item name="colorSurfaceContainer">#262019</item>
+        <item name="android:windowBackground">#191512</item>
+        <item name="android:statusBarColor">#1B1713</item>
+        <item name="android:navigationBarColor">#1F1A16</item>
+        <item name="android:textColor">#F2E8D5</item>
+        <item name="android:textColorHint">#8C7F6C</item>
+    </style>
+</resources>
