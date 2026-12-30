@@ -2853,11 +2853,14 @@ def _mvm_sync_bots_async(lobby_id: int, expected_map: str = ""):
                 if exp and (info.get("map") or "") != exp:
                     continue
                 # Bot commands need sv_cheats; noquota keeps exactly one bot per command.
+                # tf_bot_add uses "heavyweapons" for Heavy (not "heavy", which falls back to a random class).
+                tf_cls_map = {"heavy": "heavyweapons"}
                 cmds = ["sv_cheats 1", "bot_kick all", "sv_cheats 0", "tf_bot_quota 0"]
                 for b in bots:
                     cls = b["class"] if b["class"] in MVM_CLASSES else "scout"
+                    tf_cls = tf_cls_map.get(cls, cls)
                     nm = re.sub(r"[^A-Za-z0-9_-]", "", b["name"] or "")[:20] or ("MvMBot" + str(b["id"]))
-                    cmds.append(f"tf_bot_add {cls} red {nm} noquota")
+                    cmds.append(f"tf_bot_add {tf_cls} red {nm} noquota")
                 _rcon_exec(port, srow["rcon_password"], cmds, timeout=1.2)
                 with _MVM_SYNC_LOCK:
                     st2 = _MVM_SYNC_STATE.get(lobby_id)
