@@ -2464,7 +2464,7 @@ def _rcon_exec(port: int, password: str, commands, timeout: float = 1.2) -> bool
                 return False
             for i, cmd in enumerate(commands, 10):
                 s.sendall(_rcon_packet(i, 2, cmd))
-                time.sleep(0.03)
+                time.sleep(0.12)
                 # drain what is already available, do not wait long
                 dead = time.time() + 0.15
                 while time.time() < dead:
@@ -2809,12 +2809,31 @@ def _mvm_grant_reward(conn, lobby_id: int, user: dict, mission_title: str, now: 
             "tokens_balance": int(get_user(conn, user["id"])["tokens"] or 0)}
 
 
+_MVM_SYNC_LOCK = threading.Lock()
+_MVM_SYNC_STATE = {}
+
+
 def _mvm_sync_bots_async(lobby_id: int, expected_map: str = ""):
-    """Waits for the admin MvM server to be ready (and on expected map), then re-adds lobby bots."""
+    """Waits for the admin MvM server to be ready, then syncs lobby bots (one worker per lobby)."""
+    with _MVM_SYNC_LOCK:
+        st = _MVM_SYNC_STATE.get(lobby_id)
+        if st and st.get("running"):
+            st["gen"] = int(st.get("gen", 0)) + 1
+            if expected_map:
+                st["map"] = expected_map
+            return
+        _MVM_SYNC_STATE[lobby_id] = {"gen": 1, "map": expected_map or "", "running": True}
+
     def run():
         try:
-            for _ in range(30):
-                time.sleep(2.0)
+            for _attempt in range(45):
+                time.sleep(1.5)
+                with _MVM_SYNC_LOCK:
+                    st = _MVM_SYNC_STATE.get(lobby_id)
+                    if not st:
+                        return
+                    gen = int(st.get("gen", 0))
+                    exp = st.get("map", "")
                 conn = db()
                 try:
                     row = conn.execute("SELECT * FROM custom_lobbies WHERE id=?", (lobby_id,)).fetchone()
@@ -2831,17 +2850,31 @@ def _mvm_sync_bots_async(lobby_id: int, expected_map: str = ""):
                 info = _a2s_info(ADMIN_SRV_HOST, port, 0.4) or _a2s_info("127.0.0.1", port, 0.3)
                 if not info:
                     continue
-                if expected_map and (info.get("map") or "") != expected_map:
+                if exp and (info.get("map") or "") != exp:
                     continue
-                cmds = ["bot_kick all"]
+                # Bot commands need sv_cheats; noquota keeps exactly one bot per command.
+                cmds = ["sv_cheats 1", "bot_kick all", "sv_cheats 0", "tf_bot_quota 0"]
                 for b in bots:
                     cls = b["class"] if b["class"] in MVM_CLASSES else "scout"
-                    nm = b["name"] or ("MvMBot" + str(b["id"]))
-                    cmds.append(f"tf_bot_add {cls} red {nm}")
+                    nm = re.sub(r"[^A-Za-z0-9_-]", "", b["name"] or "")[:20] or ("MvMBot" + str(b["id"]))
+                    cmds.append(f"tf_bot_add {cls} red {nm} noquota")
                 _rcon_exec(port, srow["rcon_password"], cmds, timeout=1.2)
-                return
+                with _MVM_SYNC_LOCK:
+                    st2 = _MVM_SYNC_STATE.get(lobby_id)
+                    if not st2:
+                        return
+                    if int(st2.get("gen", 0)) == gen:
+                        st2["running"] = False
+                        return
+                    # a newer bot list/map arrived while syncing; loop again
         except Exception:
             pass
+        finally:
+            with _MVM_SYNC_LOCK:
+                st3 = _MVM_SYNC_STATE.get(lobby_id)
+                if st3:
+                    st3["running"] = False
+
     threading.Thread(target=run, daemon=True).start()
 
 
@@ -3393,6 +3426,43 @@ def _srv_write_cfg(row):
     rcon_pw = re.sub(r"[^A-Za-z0-9]", "", str(row.get("rcon_password") or "")) or secrets.token_hex(8)
     mode = row["mode"]
     bots = 0 if mode == "mvm" else max(0, min(23, int(row["bots"] or 0)))
+    if mode == "mvm":
+        # Keep MvM config identical to the proven fixed MvM servers; extra generic
+        # comp/pub convars (mapcyclefile, mp_winlimit, sv_alltalk, etc.) make the
+        # 2015 MvM server exit during startup.
+        lines = [
+            f"// MannCo Legacy — MvM сервер админа #{sid}",
+            f'hostname "MannCo Legacy · {safe}"',
+            "sv_pure 0",
+            "sv_lan 0",
+            'sv_password ""',
+            "sv_voiceenable 1",
+            "sv_cheats 0",
+            f'rcon_password "{rcon_pw}"',
+            "",
+            "mp_timelimit 0",
+            "tf_mvm_min_players_to_start 2",
+            "tf_mvm_respec_enabled 1",
+            "tf_mvm_respec_limit 0",
+            "tf_mvm_buybacks_method 0",
+            "tf_mvm_buybacks_per_wave 3",
+            "tf_mvm_skill 1",
+            "",
+            "log on",
+            "sv_logbans 1",
+            "sv_logecho 1",
+            "sv_logfile 1",
+            "sv_log_onefile 0",
+        ]
+        cfg_path = os.path.join(ADMIN_SRV_CFG_DIR, f"mcl_srv_{sid}.cfg")
+        try:
+            os.chmod(ADMIN_SRV_CFG_DIR, 0o755)
+        except OSError:
+            pass
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        os.chmod(cfg_path, 0o644)
+        return cfg_path
     lines = [
         f"// MannCo Legacy — сервер админа #{sid}",
         f'hostname "MannCo Legacy · {safe}"',
@@ -3411,9 +3481,7 @@ def _srv_write_cfg(row):
         "sv_logfile 1",
         "sv_log_onefile 0",
     ]
-    if mode == "mvm":
-        lines += ["mp_timelimit 0", "mp_winlimit 0", "mp_maxrounds 0", "mp_autoteambalance 0", "mp_teams_unbalance_limit 0"]
-    elif mode == "comp":
+    if mode == "comp":
         lines += [
             "mp_tournament 1", "mp_tournament_restart 0", "mp_winlimit 5", "mp_timelimit 30", "mp_maxrounds 0",
             "mp_autoteambalance 0", "mp_teams_unbalance_limit 0",
@@ -3438,6 +3506,10 @@ def _srv_write_cfg(row):
         ]
     cfg_path = os.path.join(ADMIN_SRV_CFG_DIR, f"mcl_srv_{sid}.cfg")
     cyc_path = os.path.join(ADMIN_SRV_CFG_DIR, f"mcl_srv_{sid}_mapcycle.txt")
+    try:
+        os.chmod(ADMIN_SRV_CFG_DIR, 0o755)
+    except OSError:
+        pass
     with open(cfg_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     os.chmod(cfg_path, 0o644)
