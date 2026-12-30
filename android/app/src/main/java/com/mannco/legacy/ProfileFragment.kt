@@ -64,6 +64,7 @@ class ProfileFragment : Fragment() {
                 val tfa = Api.getObj("/api/me/2fa")
                 host.removeAllViews()
                 host.addView(render(me, stats, wallet, tfa))
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 host.removeAllViews()
                 val b = vbox(14, 12)
@@ -164,6 +165,7 @@ class ProfileFragment : Fragment() {
                     Api.post("/api/me/password", JSONObject().put("current_password", a).put("new_password", b))
                     toast("Пароль изменён")
                     cur.setText(""); nw.setText(""); nw2.setText("")
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 } catch (e: Exception) {
                     toast(e.message ?: "Ошибка")
                 }
@@ -233,7 +235,7 @@ class ProfileFragment : Fragment() {
             }, top = 10)
         }
         box.add(ctx.btn("Выйти из аккаунта", 2) { confirmLogout() }, top = 6)
-        box.add(ctx.tv("MannCo Legacy для Android · v1.1.2", 10f, C.muted), top = 10)
+        box.add(ctx.tv("MannCo Legacy для Android · v1.1.3", 10f, C.muted), top = 10)
         return box
     }
 
@@ -284,6 +286,7 @@ class ProfileFragment : Fragment() {
                 val secret = r.s("secret")
                 if (secret.isEmpty()) { toast("Не удалось начать настройку 2FA"); return@launch }
                 showEnableTwoFaDialog(username, secret)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
@@ -319,6 +322,7 @@ class ProfileFragment : Fragment() {
                     dialogRef?.dismiss()
                     showRecoveryCodes(res.a("recovery_codes").strs())
                     load()
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 } catch (e: Exception) {
                     toast(e.message ?: "Ошибка")
                 }
@@ -353,6 +357,7 @@ class ProfileFragment : Fragment() {
                     val r = Api.post("/api/me/2fa/recovery", JSONObject().put("code", c))
                     showRecoveryCodes(r.a("recovery_codes").strs())
                     load()
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 } catch (e: Exception) {
                     toast(e.message ?: "Ошибка")
                 }
@@ -376,6 +381,7 @@ class ProfileFragment : Fragment() {
                     TwoFaStore.removeSecret(username)
                     toast("Двухфакторная аутентификация отключена")
                     load()
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 } catch (e: Exception) {
                     toast(e.message ?: "Ошибка")
                 }
@@ -414,6 +420,7 @@ class ProfileFragment : Fragment() {
                 Api.post("/api/me/profile", body)
                 toast("Профиль сохранён")
                 load()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Ошибка сохранения")
             }
@@ -432,6 +439,7 @@ class ProfileFragment : Fragment() {
                 toast("Аватарка обновлена")
                 (activity as? MainActivity)?.refreshMe()
                 load()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Ошибка загрузки аватарки")
             }
@@ -445,6 +453,7 @@ class ProfileFragment : Fragment() {
                 toast("Аватарка сброшена")
                 (activity as? MainActivity)?.refreshMe()
                 load()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
@@ -458,6 +467,7 @@ class ProfileFragment : Fragment() {
                 viewLifecycleOwner.lifecycleScope.launch {
                     try {
                         Api.post("/api/logout")
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     } catch (e: Exception) {
                     }
                     Api.saveToken(null)

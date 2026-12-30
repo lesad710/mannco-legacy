@@ -112,6 +112,7 @@ class AdminFragment : Fragment() {
                 options = d.o("options")
                 limits = d.o("limits")
                 if (section == "servers") renderServers()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 if (section == "servers") {
                     val b = vbox(14, 14)
@@ -369,6 +370,7 @@ class AdminFragment : Fragment() {
                 toast("Сервер «${r.s("name")}» запускается")
                 fName = ""; fInvites = ""; fMax = ""; fBots = 0
                 loadServers()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Ошибка создания сервера")
             }
@@ -381,6 +383,7 @@ class AdminFragment : Fragment() {
                 Api.post("/api/admin/servers/$id/$action")
                 toast(if (action == "stop") "Сервер остановлен" else "Сервер запускается")
                 loadServers()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
@@ -393,6 +396,7 @@ class AdminFragment : Fragment() {
                 Api.post("/api/admin/servers/$id/privacy", JSONObject().put("privacy", privacy))
                 toast(if (privacy == "invite") "Сервер теперь приватный" else "Сервер теперь публичный")
                 loadServers()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
@@ -409,6 +413,7 @@ class AdminFragment : Fragment() {
                         Api.delete("/api/admin/servers/$id")
                         toast("Сервер удалён")
                         loadServers()
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     } catch (e: Exception) {
                         toast(e.message ?: "Ошибка")
                     }
@@ -424,6 +429,7 @@ class AdminFragment : Fragment() {
                 val r = Api.post("/api/admin/servers/$id/invites", JSONObject().put("usernames", JSONArray(names)))
                 toast(r.s("invite_message").ifEmpty { "Приглашение отправлено" })
                 loadServers()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Ошибка приглашения")
             }
@@ -436,6 +442,7 @@ class AdminFragment : Fragment() {
                 Api.delete("/api/admin/servers/$id/invites/$invId")
                 toast("Приглашение отозвано")
                 loadServers()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
@@ -455,6 +462,7 @@ class AdminFragment : Fragment() {
                 usersList = users
                 adminStats = st
                 if (section == "users") renderUsers()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 if (section == "users") {
                     val b = vbox(14, 14)
@@ -560,6 +568,7 @@ class AdminFragment : Fragment() {
                 }
                 toast("Готово")
                 loadUsers()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
@@ -586,6 +595,7 @@ class AdminFragment : Fragment() {
                 Api.post("/api/admin/users/${u.i("id")}/ban", JSONObject().put("banned", ban).put("reason", reason))
                 toast(if (ban) "Игрок забанен" else "Игрок разбанен")
                 loadUsers()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
@@ -603,6 +613,7 @@ class AdminFragment : Fragment() {
                         Api.post("/api/admin/users/${u.i("id")}/admin", JSONObject().put("is_admin", flag))
                         toast(if (flag) "Права администратора выданы" else "Права администратора сняты")
                         loadUsers()
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     } catch (e: Exception) {
                         toast(e.message ?: "Ошибка")
                     }
@@ -622,6 +633,7 @@ class AdminFragment : Fragment() {
                         Api.post("/api/admin/users/${u.i("id")}/items/all")
                         toast("Все предметы выданы")
                         loadUsers()
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     } catch (e: Exception) {
                         toast(e.message ?: "Ошибка")
                     }
@@ -641,6 +653,7 @@ class AdminFragment : Fragment() {
                         Api.post("/api/admin/users/${u.i("id")}/inventory/clear")
                         toast("Инвентарь очищен")
                         loadUsers()
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     } catch (e: Exception) {
                         toast(e.message ?: "Ошибка")
                     }

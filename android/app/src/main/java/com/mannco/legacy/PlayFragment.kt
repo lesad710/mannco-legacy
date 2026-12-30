@@ -9,6 +9,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,13 +29,15 @@ class PlayFragment : Fragment() {
     }
 
     private fun load() {
-        if (loading) return
+        if (loading || !isAdded || view == null) return
         loading = true
         RemoteLog.log("Play", "load start")
-        viewLifecycleOwner.lifecycleScope.launch {
+        val owner = viewLifecycleOwner
+        owner.lifecycleScope.launch {
             try {
                 val me = Api.getObj("/api/me")
                 RemoteLog.log("Play", "me ok id=${me.i("id")} admin=${me.b("is_admin")}")
+                if (!isAdded || view == null) return@launch
                 (activity as? MainActivity)?.applyMe(me)
                 val servers = Api.getArr("/api/servers").objs()
                 RemoteLog.log("Play", "servers=${servers.size}")
@@ -42,14 +45,20 @@ class PlayFragment : Fragment() {
                 RemoteLog.log("Play", "invites=${invites.size}")
                 val mine = Api.getArr("/api/my-servers").objs()
                 RemoteLog.log("Play", "myServers=${mine.size}, render start")
+                if (!isAdded || view == null) return@launch
                 render(me, servers, invites, mine)
                 RemoteLog.log("Play", "render done")
+            } catch (e: CancellationException) {
+                // Normal when the fragment/view is replaced — never treat as an error.
+                RemoteLog.log("Play", "load cancelled")
+                throw e
             } catch (e: Exception) {
                 RemoteLog.log("Play", "load error: ${e.javaClass.name}: ${e.message}")
-                renderError(e.message ?: "Ошибка загрузки")
+                if (isAdded && view != null) renderError(e.message ?: "Ошибка загрузки")
             } catch (t: Throwable) {
+                if (t is CancellationException) throw t
                 RemoteLog.log("Play", "load fatal: ${t.javaClass.name}: ${t.message}")
-                renderError(t.message ?: "Ошибка загрузки")
+                if (isAdded && view != null) renderError(t.message ?: "Ошибка загрузки")
             } finally {
                 loading = false
             }
@@ -57,7 +66,8 @@ class PlayFragment : Fragment() {
     }
 
     private fun renderError(msg: String) {
-        val ctx = requireContext()
+        if (!isAdded || view == null) return
+        val ctx = context ?: return
         root.removeAllViews()
         root.add(sectionTitle("Играть"))
         root.add(errorBox(msg))
@@ -66,7 +76,8 @@ class PlayFragment : Fragment() {
     }
 
     private fun render(me: JSONObject, servers: List<JSONObject>, invites: List<JSONObject>, mine: List<JSONObject>) {
-        val ctx = requireContext()
+        if (!isAdded || view == null) return
+        val ctx = context ?: return
         root.removeAllViews()
         val head = hrow()
         head.add(ctx.tv("Играть", 19f, C.text, bold = true), weight = 1f)
@@ -206,6 +217,7 @@ class PlayFragment : Fragment() {
                 Api.post("/api/invites/$id/accept")
                 toast("Приглашение принято")
                 load()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
@@ -218,6 +230,7 @@ class PlayFragment : Fragment() {
                 Api.post("/api/invites/$id/decline")
                 toast("Приглашение отклонено")
                 load()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }

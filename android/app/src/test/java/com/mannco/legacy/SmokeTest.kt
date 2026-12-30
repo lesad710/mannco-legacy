@@ -61,4 +61,31 @@ class SmokeTest {
         }
         Api.saveToken(null)
     }
+
+    @Test
+    fun rapidFragmentReplacementDoesNotCrash() {
+        val res = runBlocking {
+            Api.post("/api/login", JSONObject().put("username", "mcl_test_acc").put("password", "TestPass12345"), auth = false)
+        }
+        val tok = res.s("token")
+        assertTrue("no token: $res", tok.isNotEmpty())
+        Api.saveToken(tok)
+        val c = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val a = c.get()
+        // Replacing PlayFragment while its load coroutine is in flight must not
+        // turn CancellationException into an error view on a detached fragment.
+        repeat(3) {
+            a.supportFragmentManager.beginTransaction()
+                .replace(R.id.content, PlayFragment())
+                .commitNow()
+        }
+        idle(2500)
+        assertFalse(a.isFinishing)
+        a.openTab(R.id.nav_items)
+        a.openTab(R.id.nav_social)
+        a.openTab(R.id.nav_play)
+        idle(2500)
+        assertFalse(a.isFinishing)
+        Api.saveToken(null)
+    }
 }

@@ -186,6 +186,7 @@ class MainActivity : AppCompatActivity() {
                     showMain()
                     val w = res.o("welcome_drop")
                     if (w != null) toast("Первый дроп: ${w.s("name")}")
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 } catch (e: Exception) {
                     RemoteLog.log("Auth", "login error: ${e.javaClass.name}: ${e.message}")
                     msg.setTextColor(C.bad)
@@ -209,7 +210,17 @@ class MainActivity : AppCompatActivity() {
         bottomNav = findViewById(R.id.bottomNav)
         val logout = findViewById<TextView>(R.id.logoutBtn)
         logout.setOnClickListener { doLogout() }
-        bottomNav?.setOnItemSelectedListener { item ->
+        val nav = bottomNav
+        // Attach the listener only after the initial tab is set up, otherwise
+        // setSelectedItemId fires the listener and PlayFragment is added twice.
+        nav?.setOnItemSelectedListener(null)
+        nav?.selectedItemId = R.id.nav_play
+        if (supportFragmentManager.findFragmentById(R.id.content) == null) {
+            supportFragmentManager.beginTransaction()
+                .replace(R.id.content, PlayFragment())
+                .commitNow()
+        }
+        nav?.setOnItemSelectedListener { item ->
             when (item.itemId) {
                 R.id.nav_play -> { showFragment(PlayFragment()); true }
                 R.id.nav_items -> { showFragment(ItemsFragment()); true }
@@ -219,8 +230,6 @@ class MainActivity : AppCompatActivity() {
                 else -> false
             }
         }
-        bottomNav?.selectedItemId = R.id.nav_play
-        if (supportFragmentManager.findFragmentById(R.id.content) == null) showFragment(PlayFragment())
         refreshMe()
         RemoteLog.log("Main", "showMain done")
     }
@@ -249,6 +258,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 applyMe(Api.getObj("/api/me"))
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 // ignore (401 handled by Api.onUnauthorized)
             }
@@ -273,6 +283,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 Api.post("/api/logout")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 // ignore
             }
@@ -286,6 +297,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 val resp = Api.getObj("/api/users/$userId/inventory")
                 showUserDialog(this@MainActivity, resp)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Не удалось загрузить профиль")
             }
@@ -315,6 +327,7 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton("Скопировать") { _, _ -> copyText(text) }
                 .setNegativeButton("Закрыть", null)
                 .show()
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         } catch (e: Exception) {
             // ignore
         }

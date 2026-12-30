@@ -156,6 +156,7 @@ class ItemsFragment : Fragment() {
             try {
                 invItems = Api.getArr("/api/inventory").objs()
                 applyInventoryFilter()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Ошибка загрузки инвентаря")
             }
@@ -240,6 +241,7 @@ class ItemsFragment : Fragment() {
                         (activity as? MainActivity)?.updateTokens(r.i("tokens"))
                         invItems = Api.getArr("/api/inventory").objs()
                         applyInventoryFilter()
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     } catch (e: Exception) {
                         toast(e.message ?: "Ошибка")
                     }
@@ -267,6 +269,7 @@ class ItemsFragment : Fragment() {
                         toast("Лот выставлен за $price ж.")
                         invItems = Api.getArr("/api/inventory").objs()
                         applyInventoryFilter()
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     } catch (e: Exception) {
                         toast(e.message ?: "Ошибка")
                     }
@@ -306,6 +309,7 @@ class ItemsFragment : Fragment() {
             try {
                 catalog = Api.getArr("/api/items").objs()
                 applyShopFilter()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Ошибка загрузки каталога")
             }
@@ -351,6 +355,7 @@ class ItemsFragment : Fragment() {
                         toast("Куплено: ${it.s("name")}")
                         (activity as? MainActivity)?.updateTokens(r.i("tokens"))
                         invItems = emptyList()
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     } catch (e: Exception) {
                         toast(e.message ?: "Ошибка покупки")
                     }
@@ -417,6 +422,7 @@ class ItemsFragment : Fragment() {
                                         toast("Награда получена: ${r.i("reward_tokens")} ж.")
                                         (activity as? MainActivity)?.updateTokens(r.i("tokens"))
                                         showDrops()
+                                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                                     } catch (e: Exception) { toast(e.message ?: "Ошибка") }
                                 }
                             }, top = 8, w = ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -460,6 +466,7 @@ class ItemsFragment : Fragment() {
                         delay(1000)
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 val b = vbox(14, 10)
                 b.add(errorBox(e.message ?: "Ошибка загрузки дропов"))
@@ -527,6 +534,7 @@ class ItemsFragment : Fragment() {
                     box2.add(c)
                 }
                 setContent(scrollWrap(box2))
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 val b = vbox(14, 10)
                 b.add(errorBox(e.message ?: "Ошибка загрузки маркета"))
@@ -541,6 +549,7 @@ class ItemsFragment : Fragment() {
                 Api.post("/api/market/$id/cancel")
                 toast("Лот снят")
                 showMarket()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             } catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
@@ -560,6 +569,7 @@ class ItemsFragment : Fragment() {
                         (activity as? MainActivity)?.updateTokens(r.i("tokens"))
                         invItems = emptyList()
                         showMarket()
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     } catch (e: Exception) {
                         toast(e.message ?: "Ошибка покупки")
                     }
