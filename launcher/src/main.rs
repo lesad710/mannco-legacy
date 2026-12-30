@@ -24,7 +24,7 @@ const COL_ACCENT2: Color32 = Color32::from_rgb(0xe6, 0xb2, 0x4c);
 const COL_OK: Color32 = Color32::from_rgb(0x8a, 0xb8, 0x5c);
 const COL_BAD: Color32 = Color32::from_rgb(0xd9, 0x61, 0x4f);
 const COL_DARK_TXT: Color32 = Color32::from_rgb(0x1c, 0x10, 0x08);
-pub const LAUNCHER_VERSION: &str = "1.7.23";
+pub const LAUNCHER_VERSION: &str = "1.7.24";
 
 fn version_gt(a: &str, b: &str) -> bool {
     let pa: Vec<u64> = a.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).filter_map(|s| s.parse().ok()).collect();
@@ -41,6 +41,7 @@ fn version_gt(a: &str, b: &str) -> bool {
 enum Tab {
     Play,
     Lobbies,
+    Mvm,
     Inventory,
     Shop,
     Drops,
@@ -53,9 +54,10 @@ enum Tab {
     Admin,
 }
 
-const TABS: [(Tab, &str); 12] = [
+const TABS: [(Tab, &str); 13] = [
     (Tab::Play, "Играть"),
     (Tab::Lobbies, "Лобби"),
+    (Tab::Mvm, "MvM"),
     (Tab::Inventory, "Инвентарь"),
     (Tab::Shop, "Магазин"),
     (Tab::Drops, "Дропы"),
@@ -88,6 +90,8 @@ enum Ev {
     Wallet(Result<Wallet, String>),
     AdminUsers(Result<Vec<AdminUser>, String>),
     Lobbies(Result<Vec<Lobby>, String>),
+    Mvm(Result<MvmResp, String>),
+    MvmAdvance(Result<MvmAdvance, String>),
     Forum(Result<ForumThreadsResp, String>),
     ForumThread(Result<ForumThreadDetail, String>),
     ForumAction(Result<String, String>),
@@ -620,6 +624,12 @@ struct App {
     lobby_name: String,
     lobby_server: String,
     lobby_max: String,
+    mvm: Option<MvmResp>,
+    mvm_name: String,
+    mvm_op: String,
+    mvm_max: String,
+    mvm_bot_class: String,
+    mvm_bot_name: String,
     view_user: Option<PubUser>,
     view_user_id: Option<i64>,
     view_profile: Option<UserProfile>,
@@ -804,6 +814,12 @@ impl App {
             lobby_name: String::new(),
             lobby_server: String::new(),
             lobby_max: "12".into(),
+            mvm: None,
+            mvm_name: String::new(),
+            mvm_op: "gear_grinder".into(),
+            mvm_max: "6".into(),
+            mvm_bot_class: "scout".into(),
+            mvm_bot_name: String::new(),
             view_user: None,
             view_user_id: None,
             view_profile: None,
@@ -1039,6 +1055,10 @@ impl App {
         });
         self.spawn(ctx, {
             let t = token.clone();
+            move || Ev::Mvm(get_json::<MvmResp>(t.as_deref(), "/api/mvm/lobbies"))
+        });
+        self.spawn(ctx, {
+            let t = token.clone();
             move || Ev::Contracts(get_json::<ContractsResp>(t.as_deref(), "/api/contracts"))
         });
         self.spawn(ctx, {
@@ -1110,6 +1130,10 @@ impl App {
         self.spawn(ctx, {
             let t = token.clone();
             move || Ev::Lobbies(get_json::<Vec<Lobby>>(t.as_deref(), "/api/lobbies"))
+        });
+        self.spawn(ctx, {
+            let t = token.clone();
+            move || Ev::Mvm(get_json::<MvmResp>(t.as_deref(), "/api/mvm/lobbies"))
         });
         self.spawn(ctx, {
             let t = token.clone();
@@ -1217,6 +1241,7 @@ impl App {
         self.lobbies.clear();
         self.lobby_name.clear();
         self.lobby_server.clear();
+        self.mvm = None;
         self.view_user = None;
         self.view_user_id = None;
         self.view_profile = None;
@@ -1476,6 +1501,34 @@ impl App {
                 Ev::Lobbies(res) => {
                     if let Ok(list) = res {
                         self.lobbies = list;
+                    }
+                }
+                Ev::Mvm(res) => {
+                    match res {
+                        Ok(d) => self.mvm = Some(d),
+                        Err(_) => { /* keep old */ }
+                    }
+                }
+                Ev::MvmAdvance(res) => {
+                    match res {
+                        Ok(v) => {
+                            if v.finished {
+                                if let Some(r) = &v.my_reward {
+                                    let cos = r.cosmetic.as_ref().map(|x| x.name.clone()).unwrap_or_default();
+                                    let wp = r.weapon.as_ref().map(|x| x.name.clone()).unwrap_or_default();
+                                    let g = if r.golden { " ★ ЗОЛОТО" } else { "" };
+                                    self.toast(format!("Операция пройдена! +{} жетонов, шапка: {}, оружие: {}{}", r.tokens, cos, wp, g));
+                                } else {
+                                    self.toast("Операция пройдена! Награды выданы участникам лобби");
+                                }
+                            } else if v.advanced {
+                                self.toast("Карта пройдена — загружается следующая карта операции");
+                            }
+                            self.refresh_inventory_and_market(ctx);
+                            self.simple_refresh(ctx);
+                            self.last_refresh = game::now_ts();
+                        }
+                        Err(e) => self.toast(e),
                     }
                 }
                 Ev::ViewInv(res) => {
@@ -2124,6 +2177,190 @@ impl App {
                 *page += 1;
             }
         });
+    }
+
+    // ------------------------------------------------------------- mvm
+    fn mvm_advance(&mut self, ctx: &egui::Context, id: i64) {
+        let token = self.token.clone();
+        self.spawn(ctx, move || {
+            Ev::MvmAdvance(post_json::<MvmAdvance>(token.as_deref(), &format!("/api/mvm/lobbies/{}/advance", id), serde_json::json!({})))
+        });
+    }
+
+    fn ui_mvm(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.horizontal(|ui| {
+            ui.label(semibold("MvM", 18.0, COL_TEXT));
+            ui.label(RichText::new("операции против роботов · все карты операции → награды всем участникам").size(11.0).color(COL_MUTED));
+        });
+        ui.add_space(6.0);
+        let Some(data) = self.mvm.clone() else {
+            ui.label(RichText::new("Загрузка MvM…").size(12.0).color(COL_MUTED));
+            return;
+        };
+        let is_admin = self.me.as_ref().map(|m| m.is_admin).unwrap_or(false);
+        if is_admin {
+            if self.mvm_op.is_empty() || !data.operations.iter().any(|o| o.id == self.mvm_op) {
+                self.mvm_op = data.operations.first().map(|o| o.id.clone()).unwrap_or_default();
+            }
+            egui::Frame::none().fill(COL_CARD).stroke(Stroke::new(1.0, COL_LINE)).rounding(Rounding::same(10.0)).inner_margin(Margin::same(12.0)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(semibold("Создать MvM-лобби", 13.5, COL_TEXT));
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.mvm_name).hint_text("Название лобби").desired_width(200.0));
+                    let cur_label = data.operations.iter().find(|o| o.id == self.mvm_op).map(|o| {
+                        format!("{} · {}", o.title, o.maps.iter().map(|m| m.map_title.clone()).collect::<Vec<_>>().join(" → "))
+                    }).unwrap_or_else(|| "выбери операцию".into());
+                    let cur_id = self.mvm_op.clone();
+                    egui::ComboBox::from_id_source("mvm_op_sel").selected_text(cur_label).width(390.0).show_ui(ui, |ui| {
+                        for o in &data.operations {
+                            let label = format!("{} · {}", o.title, o.maps.iter().map(|m| m.map_title.clone()).collect::<Vec<_>>().join(" → "));
+                            if ui.selectable_label(o.id == cur_id, label).clicked() {
+                                self.mvm_op = o.id.clone();
+                            }
+                        }
+                    });
+                    ui.label(RichText::new("Мест:").size(11.0).color(COL_MUTED));
+                    ui.add(egui::TextEdit::singleline(&mut self.mvm_max).desired_width(36.0));
+                    if b_primary(ui, "Создать лобби").clicked() {
+                        let name = self.mvm_name.trim().to_string();
+                        let op = self.mvm_op.clone();
+                        let maxp: i64 = self.mvm_max.trim().parse().unwrap_or(6).max(1).min(6);
+                        if name.len() < 2 { self.toast("Введи название лобби (минимум 2 символа)"); }
+                        else if op.is_empty() { self.toast("Выбери операцию"); }
+                        else {
+                            self.mvm_name.clear();
+                            self.action(ctx, move |tk| post_json::<serde_json::Value>(tk, "/api/mvm/lobbies", serde_json::json!({"name": name, "operation": op, "max_players": maxp})).map(|_| "MvM-лобби создано — сервер запускается".to_string()));
+                        }
+                    }
+                });
+                ui.label(RichText::new(format!("Пройди все карты операции. После последней карты все участники лобби получают +{} жетонов, случайную MvM-шапку и случайное оружие; шанс золотого предмета — {:.0}%.", data.reward_tokens, data.golden_chance * 100.0)).size(10.5).color(COL_MUTED));
+            });
+        } else {
+            ui.label(RichText::new("Создавать MvM-лобби и запускать сервер может админ. Присоединяйся к открытому лобби ниже.").size(11.5).color(COL_MUTED));
+        }
+        ui.add_space(8.0);
+        section_title(ui, "Открытые MvM-лобби", Some(data.lobbies.len()));
+        if data.lobbies.is_empty() {
+            empty_box(ui, "Открытых MvM-лобби нет. Создай первое и выбери операцию!");
+        }
+        for l in data.lobbies.clone() {
+            let bots = &l.bots;
+            let used = l.total_used.max(l.member_count + l.bots_count);
+            let full = used >= l.max_players;
+            let prog = l.progress.min((l.total_maps - 1).max(0));
+            egui::Frame::none().fill(COL_CARD).stroke(Stroke::new(1.0, COL_LINE)).rounding(Rounding::same(10.0)).inner_margin(Margin::same(12.0)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(semibold(&l.name, 13.5, COL_TEXT));
+                    ui.label(RichText::new(&l.operation_label).size(10.5).color(COL_ACCENT2));
+                    ui.label(RichText::new(format!("Карта {} из {}", prog + 1, l.total_maps.max(1))).size(10.5).color(COL_TEXT));
+                    let srv = &l.server;
+                    ui.label(RichText::new(format!("{} · {} · {}/{} мест", l.current_map, if srv.online { "онлайн" } else { "офлайн" }, used, l.max_players)).size(10.5).color(COL_MUTED));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if let Some(o) = &l.owner { ui.label(RichText::new(format!("владелец: {}", o.display_name)).size(10.5).color(COL_MUTED)); }
+                    });
+                });
+                ui.horizontal_wrapped(|ui| {
+                    for (i, m) in l.map_sequence.iter().enumerate() {
+                        let cur = i as i64 == prog;
+                        let prefix = if m.done { "✓ " } else if cur { "▶ " } else { "" };
+                        let color = if cur { COL_ACCENT2 } else if m.done { COL_OK } else { COL_MUTED };
+                        ui.label(RichText::new(format!("{}{} · {}", prefix, m.map_title, m.mission_title)).size(10.5).color(color));
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Люди:").size(10.5).color(COL_MUTED));
+                    let names: Vec<String> = l.members.iter().map(|m| m.display_name.clone()).collect();
+                    ui.label(RichText::new(names.join(", ")).size(11.0).color(COL_TEXT));
+                    if !bots.is_empty() {
+                        ui.label(RichText::new("Боты:").size(10.5).color(COL_MUTED));
+                        for b in bots {
+                            ui.label(RichText::new(format!("{} ({})", b.name, b.class_label)).size(11.0).color(Color32::from_rgb(0x9f, 0xb8, 0xd8)));
+                            if l.is_owner && b_ghost(ui, "✕").clicked() {
+                                let (lid, bid) = (l.id, b.id);
+                                self.action(ctx, move |tk| post_json::<serde_json::Value>(tk, &format!("/api/mvm/lobbies/{}/bots/{}/delete", lid, bid), serde_json::json!({})).map(|_| "Бот убран".to_string()));
+                            }
+                        }
+                    }
+                });
+                if l.is_owner {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new("Добавить бота:").size(10.5).color(COL_MUTED));
+                        let classes: Vec<MvmClass> = if l.classes.is_empty() {
+                            vec![
+                                MvmClass { id: "scout".into(), label: "Разведчик".into() },
+                                MvmClass { id: "soldier".into(), label: "Солдат".into() },
+                                MvmClass { id: "pyro".into(), label: "Поджигатель".into() },
+                                MvmClass { id: "demoman".into(), label: "Подрывник".into() },
+                                MvmClass { id: "heavy".into(), label: "Пулемётчик".into() },
+                                MvmClass { id: "engineer".into(), label: "Инженер".into() },
+                                MvmClass { id: "medic".into(), label: "Медик".into() },
+                                MvmClass { id: "sniper".into(), label: "Снайпер".into() },
+                                MvmClass { id: "spy".into(), label: "Шпион".into() },
+                            ]
+                        } else { l.classes.clone() };
+                        if !classes.iter().any(|c| c.id == self.mvm_bot_class) {
+                            self.mvm_bot_class = classes.first().map(|c| c.id.clone()).unwrap_or_else(|| "scout".into());
+                        }
+                        let cur_cls = self.mvm_bot_class.clone();
+                        let cur_label = classes.iter().find(|c| c.id == cur_cls).map(|c| c.label.clone()).unwrap_or_default();
+                        egui::ComboBox::from_id_source(format!("mvm_bot_cls_{}", l.id)).selected_text(cur_label).width(140.0).show_ui(ui, |ui| {
+                            for c in &classes {
+                                if ui.selectable_label(c.id == cur_cls, &c.label).clicked() { self.mvm_bot_class = c.id.clone(); }
+                            }
+                        });
+                        ui.add(egui::TextEdit::singleline(&mut self.mvm_bot_name).hint_text("Имя (необяз.)").desired_width(130.0));
+                        let add_btn = ui.add_enabled(!full, egui::Button::new(RichText::new("Добавить бота").size(11.0).color(if full { COL_MUTED } else { COL_ACCENT2 })));
+                        if add_btn.clicked() {
+                            let lid = l.id;
+                            let cls = self.mvm_bot_class.clone();
+                            let nm = self.mvm_bot_name.trim().to_string();
+                            self.mvm_bot_name.clear();
+                            self.action(ctx, move |tk| post_json::<serde_json::Value>(tk, &format!("/api/mvm/lobbies/{}/bots", lid), serde_json::json!({"class_name": cls, "name": nm})).map(|_| "Бот добавлен в лобби".to_string()));
+                        }
+                        if full { ui.label(RichText::new("нет свободных мест").size(10.5).color(COL_MUTED)); }
+                    });
+                }
+                if l.is_member {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(format!("connect {}", l.server_addr)).size(11.0).color(COL_TEXT));
+                        if b_normal(ui, "Скопировать").clicked() {
+                            ctx.copy_text(format!("connect {}", l.server_addr));
+                            self.toast("Скопировано");
+                        }
+                        if b_primary(ui, "Играть на этом сервере").clicked() {
+                            match game::launch_game_at(&self.game_dir, self.token.as_deref(), &l.server_addr) {
+                                Ok(_) => self.toast("Запускаю игру…"),
+                                Err(e) => self.toast(e),
+                            }
+                        }
+                    });
+                }
+                ui.horizontal_wrapped(|ui| {
+                    let lid = l.id;
+                    if l.is_member {
+                        if l.is_owner {
+                            if b_danger(ui, "Закрыть лобби").clicked() {
+                                self.action(ctx, move |tk| post_json::<serde_json::Value>(tk, &format!("/api/lobbies/{}/close", lid), serde_json::json!({})).map(|_| "Лобби закрыто".to_string()));
+                            }
+                        } else if b_ghost(ui, "Выйти из лобби").clicked() {
+                            self.action(ctx, move |tk| post_json::<serde_json::Value>(tk, &format!("/api/lobbies/{}/leave", lid), serde_json::json!({})).map(|_| "Вышел из лобби".to_string()));
+                        }
+                    } else if full {
+                        ui.label(RichText::new("Лобби заполнено").size(11.0).color(COL_MUTED));
+                    } else if b_primary(ui, "Присоединиться").clicked() {
+                        self.action(ctx, move |tk| post_json::<serde_json::Value>(tk, &format!("/api/lobbies/{}/join", lid), serde_json::json!({})).map(|_| "Ты в лобби".to_string()));
+                    }
+                    if l.is_owner && l.can_advance {
+                        let label = if prog + 1 < l.total_maps { "Карта пройдена → следующая" } else { "Завершить операцию и получить награды" };
+                        if b_primary(ui, label).clicked() {
+                            self.mvm_advance(ctx, lid);
+                        }
+                    }
+                });
+            });
+            ui.add_space(4.0);
+        }
     }
 
     // ------------------------------------------------------------- lobbies
@@ -4150,6 +4387,7 @@ impl eframe::App for App {
                         match self.tab {
                             Tab::Play => self.ui_play(ui, ctx),
                             Tab::Lobbies => self.ui_lobbies(ui, ctx),
+                            Tab::Mvm => self.ui_mvm(ui, ctx),
                             Tab::Inventory => self.ui_inventory(ui, ctx),
                             Tab::Shop => self.ui_shop(ui, ctx),
                             Tab::Drops => self.ui_drops(ui, ctx),

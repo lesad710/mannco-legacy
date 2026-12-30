@@ -727,7 +727,7 @@ function playTab() {
     '<div class="row" style="margin-bottom:8px"><span class="muted small">Клиент:</span>' +
     '<button class="btn btn-sm js-dl-win' + (linux ? '' : ' btn-primary') + '" onclick="setClientOS(\'windows\')">Windows</button>' +
     '<button class="btn btn-sm js-dl-linux' + (linux ? ' btn-primary' : '') + '" onclick="setClientOS(\'linux\')">Linux</button>' +
-    '<a class="btn btn-sm js-dl-link" style="margin-left:auto" href="' + (linux ? '/files/mannco/launcher/MannCoLegacy-linux-x86_64.tar.gz' : '/files/mannco/launcher/MannCoLegacy.exe?v=20261254') + '" download>' + (linux ? 'Скачать лаунчер для Linux (x86_64)' : 'Скачать лаунчер для Windows') + '</a></div>' +
+    '<a class="btn btn-sm js-dl-link" style="margin-left:auto" href="' + (linux ? '/files/mannco/launcher/MannCoLegacy-linux-x86_64.tar.gz' : '/files/mannco/launcher/MannCoLegacy.exe?v=20261255') + '" download>' + (linux ? 'Скачать лаунчер для Linux (x86_64)' : 'Скачать лаунчер для Windows') + '</a></div>' +
     '<div class="muted small js-dl-hint" style="margin-bottom:10px">' + (linux
       ? 'Linux: <code>tar xzf MannCoLegacy-linux-x86_64.tar.gz</code>, затем <code>cd MannCoLegacy && ./install.sh</code>. Нативный клиент <b>hl2_linux</b> + Goldberg, без Wine.'
       : 'Windows: лаунчер сам скачает игру и настроит <b>hl2.exe</b> + Goldberg.') + '</div>' +
@@ -906,7 +906,9 @@ function mvmTab() {
     html += '<div class="grid cards">';
     lobbies.forEach(l => {
       const srv = l.server || {};
-      const full = l.member_count >= l.max_players;
+      const bots = l.bots || [];
+      const used = (l.member_count || 0) + bots.length;
+      const full = used >= l.max_players;
       const total = l.total_maps || 1;
       const prog = Math.min(l.progress || 0, total - 1);
       const seq = (l.map_sequence || []).map((m, i) => {
@@ -920,9 +922,9 @@ function mvmTab() {
         '<span class="muted small" style="margin-left:auto">' + fmtDate(l.created_at) + '</span></div>' +
         '<div class="srv-name" style="margin-top:6px">' + esc(l.name) + '</div>' +
         '<div class="muted small">Владелец: ' + esc(l.owner ? l.owner.display_name : '?') + (l.owner ? ' (@' + esc(l.owner.username) + ')' : '') +
-        ' · ' + l.member_count + '/' + l.max_players + ' игроков' + (l.current_map ? ' · ' + esc(l.current_map) : '') + '</div>' +
+        ' · ' + used + '/' + l.max_players + ' мест (люди: ' + l.member_count + ', боты: ' + bots.length + ')' + (l.current_map ? ' · ' + esc(l.current_map) : '') + '</div>' +
         '<div class="row" style="margin-top:6px">' + seq + '</div>' +
-        '<div class="row" style="margin-top:6px">' + (l.members || []).map(m => '<span class="pill"><span class="online-dot ' + (m.online ? 'on' : '') + '"></span>' + esc(m.display_name) + '</span>').join('') + '</div>' +
+        '<div class="row" style="margin-top:6px">' + (l.members || []).map(m => '<span class="pill"><span class="online-dot ' + (m.online ? 'on' : '') + '"></span>' + esc(m.display_name) + '</span>').join('') + (bots.map(b => '<span class="pill" style="border-color:#5c6f8a">Бот: ' + esc(b.name) + ' · ' + esc(b.class_label) + (l.is_owner ? ' <a href="#" onclick="removeMvmBot(' + l.id + ',' + b.id + ');return false" title="Убрать бота">✕</a>' : '') + '</span>').join('')) + '</div>' + (l.is_owner ? '<div class="row" style="margin-top:8px"><select id="mvmBotClass' + l.id + '">' + ((l.classes && l.classes.length) ? l.classes : [{id:'scout',label:'Разведчик'},{id:'soldier',label:'Солдат'},{id:'pyro',label:'Поджигатель'},{id:'demoman',label:'Подрывник'},{id:'heavy',label:'Пулемётчик'},{id:'engineer',label:'Инженер'},{id:'medic',label:'Медик'},{id:'sniper',label:'Снайпер'},{id:'spy',label:'Шпион'}]).map(c => '<option value="' + esc(c.id) + '">' + esc(c.label) + '</option>').join('') + '</select>' + '<input id="mvmBotName' + l.id + '" placeholder="Имя бота (необяз.)" maxlength="20" style="width:170px">' + '<button class="btn btn-sm" onclick="addMvmBot(' + l.id + ')"' + (full ? ' disabled' : '') + '>Добавить бота</button>' + (full ? '<span class="muted small">нет свободных мест</span>' : '<span class="muted small">бот займёт слот игрока и будет играть за выбранный класс</span>') + '</div>' : '') +
         (l.is_member ? '<div class="conn-box" style="margin-top:8px"><span>connect ' + esc(l.server_addr) + '</span>' +
           '<button class="btn btn-primary btn-sm" onclick="copyText(\'connect ' + esc(l.server_addr) + '\')">Копировать</button></div>' : '') +
         '<div class="row" style="margin-top:10px">' +
@@ -959,6 +961,22 @@ async function createMvmLobby() {
   try {
     await api('/api/mvm/lobbies', { method: 'POST', body: { name, operation, max_players } });
     showToast('MvM-лобби создано — сервер запускается на первой карте');
+    await refreshLobbies();
+  } catch (e) { showToast(e.message); }
+}
+async function addMvmBot(id) {
+  const cls = ($('mvmBotClass' + id) && $('mvmBotClass' + id).value) || 'scout';
+  const name = ($('mvmBotName' + id) && $('mvmBotName' + id).value || '').trim();
+  try {
+    await api('/api/mvm/lobbies/' + id + '/bots', { method: 'POST', body: { class_name: cls, name } });
+    showToast('Бот добавлен в лобби');
+    await refreshLobbies();
+  } catch (e) { showToast(e.message); }
+}
+async function removeMvmBot(id, botId) {
+  try {
+    await api('/api/mvm/lobbies/' + id + '/bots/' + botId + '/delete', { method: 'POST', body: {} });
+    showToast('Бот убран из лобби');
     await refreshLobbies();
   } catch (e) { showToast(e.message); }
 }
@@ -2105,7 +2123,7 @@ function setClientOS(os) {
   localStorage.setItem('mcl_client_os', S.clientOS);
   const linux = S.clientOS === 'linux';
   document.querySelectorAll('.js-dl-link').forEach(a => {
-    a.href = linux ? '/files/mannco/launcher/MannCoLegacy-linux-x86_64.tar.gz' : '/files/mannco/launcher/MannCoLegacy.exe?v=20261254';
+    a.href = linux ? '/files/mannco/launcher/MannCoLegacy-linux-x86_64.tar.gz' : '/files/mannco/launcher/MannCoLegacy.exe?v=20261255';
     a.textContent = linux ? 'Скачать лаунчер для Linux (x86_64)' : 'Скачать лаунчер для Windows';
   });
   document.querySelectorAll('.js-dl-hint').forEach(el => {
@@ -2117,7 +2135,7 @@ function setClientOS(os) {
   document.querySelectorAll('.js-dl-linux').forEach(b => b.classList.toggle('btn-primary', linux));
 }
 function androidTab() {
-  const apk = '/files/mannco/android/MannCoLegacy.apk?v=20261254';
+  const apk = '/files/mannco/android/MannCoLegacy.apk?v=20261255';
   const feats = [
     ['🎮', 'Играть', 'Публичные серверы, приватные серверы админов, приглашения (принять / отклонить) и команда connect в один тап'],
     ['🎒', 'Предметы', 'Инвентарь с поиском и сортировкой, магазин, дропы с таймером и маркет (покупка, продажа, снятие лотов)'],

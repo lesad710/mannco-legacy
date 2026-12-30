@@ -267,6 +267,13 @@ CREATE TABLE IF NOT EXISTS mvm_rewards(
   claimed_at REAL NOT NULL,
   UNIQUE(lobby_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS mvm_lobby_bots(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lobby_id INTEGER NOT NULL,
+  class TEXT NOT NULL DEFAULT 'scout',
+  name TEXT NOT NULL DEFAULT '',
+  created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS custom_lobby_members(
   lobby_id INTEGER NOT NULL,
   user_id INTEGER NOT NULL,
@@ -964,6 +971,17 @@ MVM_COSMETIC_KEYS = [
     "tf2-30470", "tf2-30488", "tf2-30519", "tf2-30527", "tf2-842", "tf2-847",
     "tf2-726", "tf2-871", "tf2-975",
 ]
+
+
+MVM_CLASSES = {
+    "scout": "Разведчик", "soldier": "Солдат", "pyro": "Поджигатель", "demoman": "Подрывник",
+    "heavy": "Пулемётчик", "engineer": "Инженер", "medic": "Медик", "sniper": "Снайпер", "spy": "Шпион",
+}
+
+
+class MvmBotIn(BaseModel):
+    class_name: str = "scout"
+    name: str = ""
 
 
 class MvmLobbyIn(BaseModel):
@@ -2603,7 +2621,8 @@ def lobby_join(lobby_id: int, user: dict = Depends(current_user)):
             raise HTTPException(404, "Лобби не найдено или уже закрыто")
         members = conn.execute("SELECT user_id FROM custom_lobby_members WHERE lobby_id=? ORDER BY joined_at", (lobby_id,)).fetchall()
         ids = [r["user_id"] for r in members]
-        if user["id"] not in ids and len(ids) >= row["max_players"]:
+        bot_count = conn.execute("SELECT COUNT(*) AS c FROM mvm_lobby_bots WHERE lobby_id=?", (lobby_id,)).fetchone()["c"] or 0
+        if user["id"] not in ids and len(ids) + int(bot_count) >= row["max_players"]:
             raise HTTPException(400, "Лобби заполнено")
         now = time.time()
         # leave other open lobbies first
@@ -2669,6 +2688,10 @@ def lobby_close(lobby_id: int, user: dict = Depends(current_user)):
 
 
 def _release_lobby_server(conn, row):
+    try:
+        conn.execute("DELETE FROM mvm_lobby_bots WHERE lobby_id=?", (row["id"],))
+    except Exception:
+        pass
     try:
         sid = int(row["admin_server_id"] or 0)
     except Exception:
@@ -2786,6 +2809,106 @@ def _mvm_grant_reward(conn, lobby_id: int, user: dict, mission_title: str, now: 
             "tokens_balance": int(get_user(conn, user["id"])["tokens"] or 0)}
 
 
+def _mvm_sync_bots_async(lobby_id: int, expected_map: str = ""):
+    """Waits for the admin MvM server to be ready (and on expected map), then re-adds lobby bots."""
+    def run():
+        try:
+            for _ in range(30):
+                time.sleep(2.0)
+                conn = db()
+                try:
+                    row = conn.execute("SELECT * FROM custom_lobbies WHERE id=?", (lobby_id,)).fetchone()
+                    if not row or row["status"] != "open" or row["mode"] != "mvm":
+                        return
+                    bots = conn.execute("SELECT * FROM mvm_lobby_bots WHERE lobby_id=? ORDER BY id", (lobby_id,)).fetchall()
+                    sid = int(row["admin_server_id"] or 0)
+                    srow = conn.execute("SELECT game_port, rcon_password, status FROM admin_servers WHERE id=?", (sid,)).fetchone() if sid > 0 else None
+                finally:
+                    conn.close()
+                if not srow:
+                    return
+                port = int(srow["game_port"] or 0)
+                info = _a2s_info(ADMIN_SRV_HOST, port, 0.4) or _a2s_info("127.0.0.1", port, 0.3)
+                if not info:
+                    continue
+                if expected_map and (info.get("map") or "") != expected_map:
+                    continue
+                cmds = ["bot_kick all"]
+                for b in bots:
+                    cls = b["class"] if b["class"] in MVM_CLASSES else "scout"
+                    nm = b["name"] or ("MvMBot" + str(b["id"]))
+                    cmds.append(f"tf_bot_add {cls} red {nm}")
+                _rcon_exec(port, srow["rcon_password"], cmds, timeout=1.2)
+                return
+        except Exception:
+            pass
+    threading.Thread(target=run, daemon=True).start()
+
+
+@app.post("/api/mvm/lobbies/{lobby_id}/bots")
+def mvm_lobby_add_bot(lobby_id: int, body: MvmBotIn, user: dict = Depends(current_user)):
+    conn = db()
+    try:
+        row = conn.execute("SELECT * FROM custom_lobbies WHERE id=? AND mode='mvm'", (lobby_id,)).fetchone()
+        if not row or row["status"] != "open":
+            raise HTTPException(404, "MvM-лобби не найдено или закрыто")
+        if row["owner_id"] != user["id"]:
+            raise HTTPException(403, "Добавлять ботов может только владелец лобби")
+        cls = (body.class_name or "").strip().lower()
+        if cls not in MVM_CLASSES:
+            raise HTTPException(400, "Неизвестный класс бота")
+        members = conn.execute("SELECT COUNT(*) AS c FROM custom_lobby_members WHERE lobby_id=?", (lobby_id,)).fetchone()["c"] or 0
+        bots = conn.execute("SELECT COUNT(*) AS c FROM mvm_lobby_bots WHERE lobby_id=?", (lobby_id,)).fetchone()["c"] or 0
+        if int(members) + int(bots) >= int(row["max_players"] or 6):
+            raise HTTPException(400, "В лобби нет свободных мест для бота")
+        raw_name = re.sub(r"[^A-Za-z0-9_-]", "", (body.name or ""))[:20]
+        if raw_name:
+            name = raw_name
+        else:
+            name = f"Bot-{cls.capitalize()}-{int(bots) + 1}"
+            # ensure unique within lobby
+            used = {r["name"] for r in conn.execute("SELECT name FROM mvm_lobby_bots WHERE lobby_id=?", (lobby_id,)).fetchall()}
+            n = int(bots) + 1
+            while name in used:
+                n += 1
+                name = f"Bot-{cls.capitalize()}-{n}"
+        cur = conn.execute("INSERT INTO mvm_lobby_bots(lobby_id, class, name, created_at) VALUES(?,?,?,?)", (lobby_id, cls, name, time.time()))
+        conn.commit()
+        bot_id = cur.lastrowid
+        row2 = conn.execute("SELECT * FROM custom_lobbies WHERE id=?", (lobby_id,)).fetchone()
+        _mvm_sync_bots_async(lobby_id)
+        out = _lobby_dict(conn, row2, user["id"], _lobby_server_map())
+        out["bot_id"] = bot_id
+        return out
+    finally:
+        conn.close()
+
+
+@app.post("/api/mvm/lobbies/{lobby_id}/bots/{bot_id}/delete")
+def mvm_lobby_remove_bot(lobby_id: int, bot_id: int, user: dict = Depends(current_user)):
+    conn = db()
+    try:
+        row = conn.execute("SELECT * FROM custom_lobbies WHERE id=? AND mode='mvm'", (lobby_id,)).fetchone()
+        if not row or row["status"] != "open":
+            raise HTTPException(404, "MvM-лобби не найдено или закрыто")
+        if row["owner_id"] != user["id"]:
+            raise HTTPException(403, "Удалять ботов может только владелец лобби")
+        br = conn.execute("SELECT * FROM mvm_lobby_bots WHERE id=? AND lobby_id=?", (bot_id, lobby_id)).fetchone()
+        if not br:
+            raise HTTPException(404, "Бот не найден")
+        conn.execute("DELETE FROM mvm_lobby_bots WHERE id=?", (bot_id,))
+        conn.commit()
+        sid = int(row["admin_server_id"] or 0)
+        if sid > 0:
+            srow = conn.execute("SELECT game_port, rcon_password FROM admin_servers WHERE id=?", (sid,)).fetchone()
+            if srow and br["name"]:
+                _rcon_exec(int(srow["game_port"]), srow["rcon_password"], [f"bot_kick {br['name']}"], timeout=1.0)
+        row2 = conn.execute("SELECT * FROM custom_lobbies WHERE id=?", (lobby_id,)).fetchone()
+        return _lobby_dict(conn, row2, user["id"], _lobby_server_map())
+    finally:
+        conn.close()
+
+
 @app.get("/api/mvm/lobbies")
 def mvm_lobbies(user: dict = Depends(current_user)):
     conn = db()
@@ -2886,6 +3009,7 @@ def mvm_lobby_advance(lobby_id: int, user: dict = Depends(current_user)):
                 srow = conn.execute("SELECT game_port, rcon_password FROM admin_servers WHERE id=?", (sid,)).fetchone()
                 if srow:
                     _rcon_exec(int(srow["game_port"]), srow["rcon_password"], [f"changelevel {nxt['map']}"], timeout=1.0)
+                    _mvm_sync_bots_async(lobby_id, nxt["map"])
             row2 = conn.execute("SELECT * FROM custom_lobbies WHERE id=?", (lobby_id,)).fetchone()
             out = _lobby_dict(conn, row2, user["id"], _lobby_server_map())
             out["advanced"] = True
@@ -2933,6 +3057,12 @@ def _lobby_dict(conn, row, viewer_id: int, smap: dict):
         "players": sm.get("players", 0), "max_players": sm.get("max_players", 0),
         "online": bool(sm.get("online", False)),
     }
+    _bots = []
+    try:
+        for b in conn.execute("SELECT * FROM mvm_lobby_bots WHERE lobby_id=? ORDER BY id", (row["id"],)).fetchall():
+            _bots.append({"id": b["id"], "class": b["class"], "class_label": MVM_CLASSES.get(b["class"], b["class"]), "name": b["name"]})
+    except Exception:
+        pass
     _grp = next((g for g in MVM_OPERATIONS if g["id"] == (row["operation"] if "operation" in row.keys() else "")), None)
     _seq = _mvm_operation_maps(_grp) if _grp else []
     _prog = int(row["progress"] or 0) if "progress" in row.keys() else 0
@@ -2943,6 +3073,9 @@ def _lobby_dict(conn, row, viewer_id: int, smap: dict):
         "current_map": _cur["map"] if _cur else "",
         "current_map_title": _cur["map_title"] if _cur else "",
         "current_mission_title": _cur["title"] if _cur else "",
+        "bots": _bots, "bots_count": len(_bots),
+        "total_used": len(members) + len(_bots),
+        "classes": [{"id": k, "label": v} for k, v in MVM_CLASSES.items()],
         "mode_label": LOBBY_MODES.get(row["mode"], row["mode"]),
         "operation": (row["operation"] if "operation" in row.keys() else ""),
         "mission": (row["mission"] if "mission" in row.keys() else ""),

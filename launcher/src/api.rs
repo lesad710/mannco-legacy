@@ -299,6 +299,107 @@ pub struct Lobby {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
+pub struct MvmMap {
+    pub map: String,
+    pub map_title: String,
+    pub mission: String,
+    pub mission_title: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MvmOperation {
+    pub id: String,
+    pub title: String,
+    pub note: String,
+    pub maps: Vec<MvmMap>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MvmClass {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MvmBot {
+    pub id: i64,
+    pub class: String,
+    pub class_label: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MvmSeq {
+    pub map: String,
+    pub map_title: String,
+    pub mission: String,
+    pub mission_title: String,
+    pub done: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MvmLobby {
+    pub id: i64,
+    pub name: String,
+    pub mode: String,
+    pub server_addr: String,
+    pub server: LobbyServer,
+    pub max_players: i64,
+    pub owner: Option<PubUser>,
+    pub members: Vec<PubUser>,
+    pub member_count: i64,
+    pub is_member: bool,
+    pub is_owner: bool,
+    pub status: String,
+    pub operation_label: String,
+    pub mission_label: String,
+    pub progress: i64,
+    pub total_maps: i64,
+    pub can_advance: bool,
+    pub map_sequence: Vec<MvmSeq>,
+    pub current_map: String,
+    pub current_map_title: String,
+    pub current_mission_title: String,
+    pub bots: Vec<MvmBot>,
+    pub bots_count: i64,
+    pub total_used: i64,
+    pub classes: Vec<MvmClass>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MvmResp {
+    pub operations: Vec<MvmOperation>,
+    pub lobbies: Vec<MvmLobby>,
+    pub reward_tokens: i64,
+    pub golden_chance: f64,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MvmReward {
+    pub tokens: i64,
+    pub tokens_balance: i64,
+    pub golden: bool,
+    pub cosmetic: Option<RewardItem>,
+    pub weapon: Option<RewardItem>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MvmAdvance {
+    pub finished: bool,
+    pub advanced: bool,
+    pub my_reward: Option<MvmReward>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct UserProfile {
     pub created_at: f64,
     pub play_seconds: f64,
