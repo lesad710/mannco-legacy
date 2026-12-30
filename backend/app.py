@@ -263,6 +263,7 @@ CREATE TABLE IF NOT EXISTS mvm_rewards(
   cosmetic_key TEXT NOT NULL,
   weapon_key TEXT NOT NULL,
   mission TEXT NOT NULL DEFAULT '',
+  golden INTEGER NOT NULL DEFAULT 0,
   claimed_at REAL NOT NULL,
   UNIQUE(lobby_id, user_id)
 );
@@ -418,6 +419,24 @@ def _load_catalog() -> list:
         return []
 
 
+GOLD_PRICE_MULT = 3
+
+
+def apply_gold_price_migration(conn):
+    """Raise shop prices for golden items (multiply once)."""
+    conn.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '')")
+    row = conn.execute("SELECT value FROM meta WHERE key='gold_price_mult'").fetchone()
+    if row and str(row["value"]) == str(GOLD_PRICE_MULT):
+        return
+    rows = conn.execute("SELECT key, price_tokens FROM items WHERE lower(name) LIKE '%золот%' OR lower(image_inventory) LIKE '%gold%'").fetchall()
+    for r in rows:
+        oldp = int(r["price_tokens"] or 0)
+        newp = max(10, int(round(oldp * GOLD_PRICE_MULT / 10.0) * 10))
+        conn.execute("UPDATE items SET price_tokens=? WHERE key=?", (newp, r["key"]))
+    conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('gold_price_mult', ?)", (str(GOLD_PRICE_MULT),))
+    conn.commit()
+
+
 def init_db():
     conn = db()
     conn.executescript(SCHEMA)
@@ -444,6 +463,9 @@ def init_db():
     _ensure_col(conn, "custom_lobbies", "operation", "TEXT NOT NULL DEFAULT ''")
     _ensure_col(conn, "custom_lobbies", "admin_server_id", "INTEGER NOT NULL DEFAULT 0")
     _ensure_col(conn, "custom_lobbies", "mission", "TEXT NOT NULL DEFAULT ''")
+    _ensure_col(conn, "custom_lobbies", "progress", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_col(conn, "custom_lobbies", "total_maps", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_col(conn, "mvm_rewards", "golden", "INTEGER NOT NULL DEFAULT 0")
     _ensure_col(conn, "items", "image_inventory", "TEXT NOT NULL DEFAULT ''")
     _ensure_col(conn, "items", "item_class", "TEXT NOT NULL DEFAULT ''")
     _ensure_col(conn, "items", "slot", "TEXT NOT NULL DEFAULT ''")
@@ -476,6 +498,7 @@ def init_db():
         conn.execute("UPDATE items SET slot=?, classes=? WHERE key=?", (slot, classes, c["key"]))
     conn.execute("CREATE INDEX IF NOT EXISTS idx_items_defindex ON items(defindex)")
     conn.execute("UPDATE users SET is_admin=1 WHERE lower(username)='lesad'")
+    apply_gold_price_migration(conn)
     conn.commit()
     conn.close()
 
@@ -929,7 +952,8 @@ MVM_OPERATIONS = [
     ]},
 ]
 
-MVM_REWARD_TOKENS = 500
+MVM_REWARD_TOKENS = 1000
+MVM_GOLDEN_CHANCE = 0.07
 MVM_COSMETIC_KEYS = [
     "tf2-30143", "tf2-30144", "tf2-30145", "tf2-30146", "tf2-30147", "tf2-30148",
     "tf2-30149", "tf2-30150", "tf2-30151", "tf2-30152", "tf2-30153", "tf2-30154",
@@ -2702,6 +2726,66 @@ def _mvm_fixed_addr(map_name: str) -> str:
     return ""
 
 
+def _mvm_operation_maps(group):
+    """Unique maps of an operation in display order, one representative mission per map."""
+    out = []
+    seen = set()
+    for m in group["missions"]:
+        if m["map"] in seen:
+            continue
+        seen.add(m["map"])
+        out.append(m)
+    return out
+
+
+def _is_gold_row(r) -> bool:
+    text = ((r["name"] or "") + " " + (r["image_inventory"] or "")).lower()
+    return ("золот" in text) or ("gold" in text)
+
+
+def _mvm_item_public(r) -> dict:
+    d = row_item(r)
+    d["golden"] = _is_gold_row(r)
+    return d
+
+
+def _mvm_grant_reward(conn, lobby_id: int, user: dict, mission_title: str, now: float):
+    old = conn.execute("SELECT * FROM mvm_rewards WHERE lobby_id=? AND user_id=?", (lobby_id, user["id"])).fetchone()
+    if old:
+        cos_r = conn.execute("SELECT * FROM items WHERE key=?", (old["cosmetic_key"],)).fetchone()
+        wp_r = conn.execute("SELECT * FROM items WHERE key=?", (old["weapon_key"],)).fetchone()
+        return {"user": public_user(user), "tokens": old["tokens"], "cosmetic": _mvm_item_public(cos_r) if cos_r else None,
+                "weapon": _mvm_item_public(wp_r) if wp_r else None, "golden": bool(old["golden"]) if "golden" in old.keys() else False,
+                "tokens_balance": int(get_user(conn, user["id"])["tokens"] or 0)}
+    ph = ",".join("?" for _ in MVM_COSMETIC_KEYS)
+    cos_rows = conn.execute(f"SELECT * FROM items WHERE key IN ({ph})", MVM_COSMETIC_KEYS).fetchall()
+    wp_rows = conn.execute("SELECT * FROM items WHERE kind='weapon'").fetchall()
+    if not cos_rows or not wp_rows:
+        raise HTTPException(500, "Каталог предметов недоступен")
+    cos = random.choice(cos_rows)
+    wp = random.choice(wp_rows)
+    golden = False
+    if random.random() < MVM_GOLDEN_CHANCE:
+        gold_rows = conn.execute("SELECT * FROM items WHERE lower(name) LIKE '%золот%' OR lower(image_inventory) LIKE '%gold%'").fetchall()
+        if gold_rows:
+            g = random.choice(gold_rows)
+            if g["kind"] == "weapon":
+                wp = g
+            else:
+                cos = g
+            golden = True
+    conn.execute("UPDATE users SET tokens=tokens+? WHERE id=?", (MVM_REWARD_TOKENS, user["id"]))
+    conn.execute("INSERT INTO token_ledger(user_id, delta, reason, created_at) VALUES(?,?,?,?)",
+                 (user["id"], MVM_REWARD_TOKENS, f"Награда за MvM: {mission_title}", now))
+    conn.execute("INSERT INTO inventories(user_id, item_key, acquired_at, source) VALUES(?,?,?, 'mvm')", (user["id"], cos["key"], now))
+    conn.execute("INSERT INTO inventories(user_id, item_key, acquired_at, source) VALUES(?,?,?, 'mvm')", (user["id"], wp["key"], now))
+    conn.execute("INSERT INTO mvm_rewards(lobby_id, user_id, tokens, cosmetic_key, weapon_key, mission, golden, claimed_at) VALUES(?,?,?,?,?,?,?,?)",
+                 (lobby_id, user["id"], MVM_REWARD_TOKENS, cos["key"], wp["key"], mission_title, 1 if golden else 0, now))
+    return {"user": public_user(user), "tokens": MVM_REWARD_TOKENS, "cosmetic": _mvm_item_public(cos),
+            "weapon": _mvm_item_public(wp), "golden": golden,
+            "tokens_balance": int(get_user(conn, user["id"])["tokens"] or 0)}
+
+
 @app.get("/api/mvm/lobbies")
 def mvm_lobbies(user: dict = Depends(current_user)):
     conn = db()
@@ -2715,8 +2799,18 @@ def mvm_lobbies(user: dict = Depends(current_user)):
         conn.commit()
         smap = _lobby_server_map()
         rows = conn.execute("SELECT * FROM custom_lobbies WHERE status='open' AND mode='mvm' ORDER BY created_at DESC LIMIT 60").fetchall()
-        ops = [{"id": g["id"], "title": g["title"], "note": g.get("note", ""), "missions": g["missions"]} for g in MVM_OPERATIONS]
-        return {"operations": ops, "missions": [dict(m, operation=g["id"], operation_title=g["title"]) for g in MVM_OPERATIONS for m in g["missions"]], "lobbies": [_lobby_dict(conn, r, user["id"], smap) for r in rows], "reward_tokens": MVM_REWARD_TOKENS}
+        ops = [{"id": g["id"], "title": g["title"], "note": g.get("note", ""), "missions": g["missions"],
+                "maps": _mvm_operation_maps(g)} for g in MVM_OPERATIONS]
+        recent = []
+        for r in conn.execute("SELECT * FROM mvm_rewards WHERE user_id=? ORDER BY id DESC LIMIT 8", (user["id"],)).fetchall():
+            cr = conn.execute("SELECT * FROM items WHERE key=?", (r["cosmetic_key"],)).fetchone()
+            wr = conn.execute("SELECT * FROM items WHERE key=?", (r["weapon_key"],)).fetchone()
+            recent.append({"tokens": r["tokens"], "mission": r["mission"], "golden": bool(r["golden"]) if "golden" in r.keys() else False,
+                           "claimed_at": r["claimed_at"], "cosmetic": _mvm_item_public(cr) if cr else None,
+                           "weapon": _mvm_item_public(wr) if wr else None})
+        return {"operations": ops, "missions": [dict(m, operation=g["id"], operation_title=g["title"]) for g in MVM_OPERATIONS for m in g["missions"]],
+                "lobbies": [_lobby_dict(conn, r, user["id"], smap) for r in rows], "reward_tokens": MVM_REWARD_TOKENS,
+                "golden_chance": MVM_GOLDEN_CHANCE, "my_rewards": recent}
     finally:
         conn.close()
 
@@ -2726,20 +2820,20 @@ def mvm_lobby_create(body: MvmLobbyIn, user: dict = Depends(current_user)):
     name = re.sub(r'[\x00-\x1f"]', "", (body.name or "")).strip()[:40]
     if len(name) < 2:
         raise HTTPException(400, "Название лобби: минимум 2 символа")
-    group, mission = _mvm_find(body.operation, body.mission)
-    if not group or not mission:
-        raise HTTPException(400, "Неизвестная MvM-операция или миссия")
+    if not user.get("is_admin"):
+        raise HTTPException(403, "MvM-лобби создаёт админ: он запускает сервер под операцию. Присоединяйся к открытому лобби.")
+    op_id = (body.operation or "").strip().lower()
+    group = next((g for g in MVM_OPERATIONS if g["id"] == op_id), None)
+    if not group:
+        raise HTTPException(400, "Неизвестная MvM-операция")
+    seq = _mvm_operation_maps(group)
+    if not seq:
+        raise HTTPException(400, "У операции нет карт")
     maxp = max(1, min(int(body.max_players or 6), 6))
-    sid = 0
-    addr = ""
-    if user.get("is_admin"):
-        srv = admin_server_create(AdminServerIn(name=name, mode="mvm", map=mission["map"], bots=0, max_players=maxp, privacy="public"), user)
-        sid = int(srv.get("id") or 0)
-        addr = srv.get("addr") or ""
-    else:
-        addr = _mvm_fixed_addr(mission["map"])
-        if not addr:
-            raise HTTPException(403, "Эту операцию сейчас можно запустить только админу — доступны запущенные MvM-серверы (Mannworks/Coal Town/Mannhattan)")
+    first = seq[0]
+    srv = admin_server_create(AdminServerIn(name=name, mode="mvm", map=first["map"], bots=0, max_players=maxp, privacy="public"), user)
+    sid = int(srv.get("id") or 0)
+    addr = srv.get("addr") or ""
     if not addr:
         raise HTTPException(400, "Не удалось определить адрес сервера")
     conn = db()
@@ -2754,8 +2848,8 @@ def mvm_lobby_create(body: MvmLobbyIn, user: dict = Depends(current_user)):
             conn.execute(f"DELETE FROM custom_lobby_members WHERE lobby_id IN ({q})", ids)
             conn.execute(f"UPDATE custom_lobbies SET status='closed' WHERE id IN ({q})", ids)
         cur = conn.execute(
-            "INSERT INTO custom_lobbies(owner_id, name, mode, server_addr, operation, mission, admin_server_id, max_players, created_at, status) VALUES(?,?,?,?,?,?,?,?,?, 'open')",
-            (user["id"], name, "mvm", addr, group["id"], mission["id"], sid, maxp, now),
+            "INSERT INTO custom_lobbies(owner_id, name, mode, server_addr, operation, mission, progress, total_maps, admin_server_id, max_players, created_at, status) VALUES(?,?,?,?,?,?,?,?,?,?,?, 'open')",
+            (user["id"], name, "mvm", addr, group["id"], first["id"], 0, len(seq), sid, maxp, now),
         )
         lid = cur.lastrowid
         conn.execute("INSERT INTO custom_lobby_members(lobby_id, user_id, joined_at) VALUES(?,?,?)", (lid, user["id"], now))
@@ -2766,42 +2860,47 @@ def mvm_lobby_create(body: MvmLobbyIn, user: dict = Depends(current_user)):
         conn.close()
 
 
-@app.post("/api/mvm/lobbies/{lobby_id}/claim")
-def mvm_lobby_claim(lobby_id: int, user: dict = Depends(current_user)):
+@app.post("/api/mvm/lobbies/{lobby_id}/advance")
+def mvm_lobby_advance(lobby_id: int, user: dict = Depends(current_user)):
     conn = db()
     try:
         row = conn.execute("SELECT * FROM custom_lobbies WHERE id=? AND mode='mvm'", (lobby_id,)).fetchone()
         if not row:
             raise HTTPException(404, "MvM-лобби не найдено")
         if row["status"] != "open":
-            raise HTTPException(400, "Лобби уже закрыто")
-        mem = conn.execute("SELECT 1 FROM custom_lobby_members WHERE lobby_id=? AND user_id=?", (lobby_id, user["id"])).fetchone()
-        if not mem:
-            raise HTTPException(403, "Ты не состоишь в этом MvM-лобби")
-        if conn.execute("SELECT 1 FROM mvm_rewards WHERE lobby_id=? AND user_id=?", (lobby_id, user["id"])).fetchone():
-            raise HTTPException(400, "Награда за эту операцию уже получена")
-        ph = ",".join("?" for _ in MVM_COSMETIC_KEYS)
-        cos_rows = conn.execute(f"SELECT * FROM items WHERE key IN ({ph})", MVM_COSMETIC_KEYS).fetchall()
-        wp_rows = conn.execute("SELECT * FROM items WHERE kind='weapon'").fetchall()
-        if not cos_rows or not wp_rows:
-            raise HTTPException(500, "Каталог предметов недоступен")
-        cos = random.choice(cos_rows)
-        wp = random.choice(wp_rows)
+            raise HTTPException(400, "Лобби уже закрыто или операция завершена")
+        if row["owner_id"] != user["id"]:
+            raise HTTPException(403, "Переключать карты может только владелец лобби")
+        group = next((g for g in MVM_OPERATIONS if g["id"] == row["operation"]), None)
+        if not group:
+            raise HTTPException(400, "Операция не найдена")
+        seq = _mvm_operation_maps(group)
+        progress = int(row["progress"] or 0)
         now = time.time()
-        # grant rewards
-        cur_tokens = int(user.get("tokens") or 0) + MVM_REWARD_TOKENS
-        conn.execute("UPDATE users SET tokens=tokens+? WHERE id=?", (MVM_REWARD_TOKENS, user["id"]))
-        conn.execute("INSERT INTO token_ledger(user_id, delta, reason, created_at) VALUES(?,?,?,?)",
-                     (user["id"], MVM_REWARD_TOKENS, f"Награда за MvM: {row['mission'] or row['operation']}", now))
-        conn.execute("INSERT INTO inventories(user_id, item_key, acquired_at, source) VALUES(?,?,?, 'mvm')", (user["id"], cos["key"], now))
-        conn.execute("INSERT INTO inventories(user_id, item_key, acquired_at, source) VALUES(?,?,?, 'mvm')", (user["id"], wp["key"], now))
-        conn.execute("INSERT INTO mvm_rewards(lobby_id, user_id, tokens, cosmetic_key, weapon_key, mission, claimed_at) VALUES(?,?,?,?,?,?,?)",
-                     (lobby_id, user["id"], MVM_REWARD_TOKENS, cos["key"], wp["key"], row["mission"] or "", now))
+        if progress + 1 < len(seq):
+            nxt = seq[progress + 1]
+            conn.execute("UPDATE custom_lobbies SET progress=?, mission=?, total_maps=? WHERE id=?", (progress + 1, nxt["id"], len(seq), lobby_id))
+            conn.commit()
+            sid = int(row["admin_server_id"] or 0)
+            if sid > 0:
+                srow = conn.execute("SELECT game_port, rcon_password FROM admin_servers WHERE id=?", (sid,)).fetchone()
+                if srow:
+                    _rcon_exec(int(srow["game_port"]), srow["rcon_password"], [f"changelevel {nxt['map']}"], timeout=1.0)
+            row2 = conn.execute("SELECT * FROM custom_lobbies WHERE id=?", (lobby_id,)).fetchone()
+            out = _lobby_dict(conn, row2, user["id"], _lobby_server_map())
+            out["advanced"] = True
+            out["finished"] = False
+            return out
+        # final map completed -> reward every lobby member once
+        members = conn.execute("SELECT u.* FROM custom_lobby_members m JOIN users u ON u.id=m.user_id WHERE m.lobby_id=? ORDER BY m.joined_at, u.id", (lobby_id,)).fetchall()
+        reqs = []
+        for mrow in members:
+            reqs.append(_mvm_grant_reward(conn, lobby_id, dict(mrow), f"{group['title']} · {seq[-1]['map_title']} — {seq[-1]['title']}", now))
+        conn.execute("UPDATE custom_lobbies SET status='completed', progress=?, total_maps=? WHERE id=?", (len(seq), len(seq), lobby_id))
+        _release_lobby_server(conn, row)
         conn.commit()
-        return {
-            "ok": True, "tokens": MVM_REWARD_TOKENS, "tokens_balance": cur_tokens,
-            "cosmetic": row_item(cos), "weapon": row_item(wp),
-        }
+        my = next((r for r in reqs if r["user"]["id"] == user["id"]), None)
+        return {"finished": True, "advanced": False, "lobby_id": lobby_id, "operation": group["title"], "maps_passed": len(seq), "rewards": reqs, "my_reward": my}
     finally:
         conn.close()
 
@@ -2834,13 +2933,24 @@ def _lobby_dict(conn, row, viewer_id: int, smap: dict):
         "players": sm.get("players", 0), "max_players": sm.get("max_players", 0),
         "online": bool(sm.get("online", False)),
     }
+    _grp = next((g for g in MVM_OPERATIONS if g["id"] == (row["operation"] if "operation" in row.keys() else "")), None)
+    _seq = _mvm_operation_maps(_grp) if _grp else []
+    _prog = int(row["progress"] or 0) if "progress" in row.keys() else 0
+    _cur = _seq[_prog] if _seq and 0 <= _prog < len(_seq) else None
     return {
         "id": row["id"], "name": row["name"], "mode": row["mode"],
+        "map_sequence": [{"map": m["map"], "map_title": m["map_title"], "mission": m["id"], "mission_title": m["title"], "done": i < _prog} for i, m in enumerate(_seq)],
+        "current_map": _cur["map"] if _cur else "",
+        "current_map_title": _cur["map_title"] if _cur else "",
+        "current_mission_title": _cur["title"] if _cur else "",
         "mode_label": LOBBY_MODES.get(row["mode"], row["mode"]),
         "operation": (row["operation"] if "operation" in row.keys() else ""),
         "mission": (row["mission"] if "mission" in row.keys() else ""),
         "operation_label": ((_mvm_find(row["operation"] if "operation" in row.keys() else "", row["mission"] if "mission" in row.keys() else "")[0] or {}).get("title", "")),
         "mission_label": ((_mvm_find(row["operation"] if "operation" in row.keys() else "", row["mission"] if "mission" in row.keys() else "")[1] or {}).get("title", "")),
+        "progress": int(row["progress"] or 0) if "progress" in row.keys() else 0,
+        "total_maps": int(row["total_maps"] or 0) if "total_maps" in row.keys() else 0,
+        "can_advance": bool(row["owner_id"] == viewer_id and row["mode"] == "mvm" and row["status"] == "open"),
         "server_addr": row["server_addr"], "server": server,
         "max_players": row["max_players"], "created_at": row["created_at"],
         "owner": public_user(owner) if owner else None, "members": members,

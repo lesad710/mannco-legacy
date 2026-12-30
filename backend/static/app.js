@@ -727,7 +727,7 @@ function playTab() {
     '<div class="row" style="margin-bottom:8px"><span class="muted small">Клиент:</span>' +
     '<button class="btn btn-sm js-dl-win' + (linux ? '' : ' btn-primary') + '" onclick="setClientOS(\'windows\')">Windows</button>' +
     '<button class="btn btn-sm js-dl-linux' + (linux ? ' btn-primary' : '') + '" onclick="setClientOS(\'linux\')">Linux</button>' +
-    '<a class="btn btn-sm js-dl-link" style="margin-left:auto" href="' + (linux ? '/files/mannco/launcher/MannCoLegacy-linux-x86_64.tar.gz' : '/files/mannco/launcher/MannCoLegacy.exe?v=20261253') + '" download>' + (linux ? 'Скачать лаунчер для Linux (x86_64)' : 'Скачать лаунчер для Windows') + '</a></div>' +
+    '<a class="btn btn-sm js-dl-link" style="margin-left:auto" href="' + (linux ? '/files/mannco/launcher/MannCoLegacy-linux-x86_64.tar.gz' : '/files/mannco/launcher/MannCoLegacy.exe?v=20261254') + '" download>' + (linux ? 'Скачать лаунчер для Linux (x86_64)' : 'Скачать лаунчер для Windows') + '</a></div>' +
     '<div class="muted small js-dl-hint" style="margin-bottom:10px">' + (linux
       ? 'Linux: <code>tar xzf MannCoLegacy-linux-x86_64.tar.gz</code>, затем <code>cd MannCoLegacy && ./install.sh</code>. Нативный клиент <b>hl2_linux</b> + Goldberg, без Wine.'
       : 'Windows: лаунчер сам скачает игру и настроит <b>hl2.exe</b> + Goldberg.') + '</div>' +
@@ -872,29 +872,34 @@ async function closeLobby(id) {
 // ---------------------------------------------------------------- MVM
 function mvmTab() {
   const groups = (S.mvm && S.mvm.operations) || [];
-  const missions = (S.mvm && S.mvm.missions) || [];
   const lobbies = (S.mvm && S.mvm.lobbies) || [];
-  let html = '<h2 class="page-title">MvM <small>кооперативные операции против роботов · выбор операции и лобби</small></h2>';
+  const recent = (S.mvm && S.mvm.my_rewards) || [];
+  const tokenReward = (S.mvm && S.mvm.reward_tokens) || 1000;
+  const goldChance = Math.round(((S.mvm && S.mvm.golden_chance) || 0.07) * 100);
+  let html = '<h2 class="page-title">MvM <small>кооперативные операции против роботов · пройди все карты операции и получи награды</small></h2>';
   if (S.mvmReward) {
     const r = S.mvmReward;
-    html += '<div class="card" style="margin-bottom:14px;border-color:#6d5a2e;background:#2a2416">' +
-      '<h3 class="section" style="margin-top:0">Награда за MvM-операцию</h3>' +
+    const gold = r.golden || (r.cosmetic && r.cosmetic.golden) || (r.weapon && r.weapon.golden);
+    html += '<div class="card" style="margin-bottom:14px;border-color:' + (gold ? '#c9a227' : '#6d5a2e') + ';background:#2a2416">' +
+      '<h3 class="section" style="margin-top:0">Операция пройдена! Твоя награда' + (gold ? ' · <span class="pill" style="color:#FFD24A">ЗОЛОТО</span>' : '') + '</h3>' +
       '<div class="row"><span class="pill">+' + r.tokens + ' жетонов</span>' +
-      '<span class="pill">Шапка: ' + esc(r.cosmetic ? r.cosmetic.name : '') + '</span>' +
-      '<span class="pill">Оружие: ' + esc(r.weapon ? r.weapon.name : '') + '</span></div>' +
+      '<span class="pill"' + (r.cosmetic && r.cosmetic.golden ? ' style="color:#FFD24A;border-color:#c9a227"' : '') + '>Шапка: ' + esc(r.cosmetic ? r.cosmetic.name : '') + (r.cosmetic && r.cosmetic.golden ? ' ★' : '') + '</span>' +
+      '<span class="pill"' + (r.weapon && r.weapon.golden ? ' style="color:#FFD24A;border-color:#c9a227"' : '') + '>Оружие: ' + esc(r.weapon ? r.weapon.name : '') + (r.weapon && r.weapon.golden ? ' ★' : '') + '</span></div>' +
       '<div class="muted small" style="margin-top:6px">Баланс: ' + (r.tokens_balance != null ? r.tokens_balance + ' ж.' : '') + ' · предметы добавлены в инвентарь</div></div>';
   }
-  html += '<div class="card" style="margin-bottom:14px"><h3 class="section" style="margin-top:0">Создать MvM-лобби</h3>' +
-    '<div class="row"><input id="mvmName" placeholder="Название лобби" maxlength="40" style="flex:1;min-width:180px">' +
-    '<select id="mvmMission" style="min-width:300px">' +
-    groups.map(g => '<optgroup label="Операция «' + esc(g.title) + '»">' +
-      (g.missions || []).map(m => '<option value="' + esc(m.id) + '">' + esc(m.map_title) + ' · ' + esc(m.title) + '</option>').join('') +
-      '</optgroup>').join('') +
-    '</select>' +
-    '<input id="mvmMax" type="number" min="1" max="6" value="6" style="width:84px" title="Макс. игроков">' +
-    '<button class="btn btn-primary" onclick="createMvmLobby()">Создать лобби</button></div>' +
-    '<div class="muted small" style="margin-top:6px">Выбери операцию и миссию (Шлифовка шестерёнок, Два города, Инже-мех, Стальной капкан, Разлив нефти). Админ запускает отдельный сервер под выбранную карту; остальные игроки могут создать лобби на уже запущенных MvM-серверах (Mannworks / Coal Town / Mannhattan) и присоединиться. По завершении миссии каждый участник лобби может получить награду: +' + ((S.mvm && S.mvm.reward_tokens) || 500) + ' жетонов, случайную MvM-шапку (косметику) и случайное оружие.</div>' +
-    '<div class="row" style="margin-top:10px">' + groups.map(g => '<span class="pill" title="' + esc(g.note || '') + '">' + esc(g.title) + ' · ' + (g.missions || []).length + ' миссий</span>').join('') + '</div></div>';
+  if (S.me && S.me.is_admin) {
+    html += '<div class="card" style="margin-bottom:14px"><h3 class="section" style="margin-top:0">Создать MvM-лобби</h3>' +
+      '<div class="row"><input id="mvmName" placeholder="Название лобби" maxlength="40" style="flex:1;min-width:180px">' +
+      '<select id="mvmOp" style="min-width:300px">' +
+      groups.map(g => '<option value="' + esc(g.id) + '">' + esc(g.title) + ' · карты: ' + esc((g.maps || []).map(m => m.map_title).join(' → ')) + '</option>').join('') +
+      '</select>' +
+      '<input id="mvmMax" type="number" min="1" max="6" value="6" style="width:84px" title="Макс. игроков">' +
+      '<button class="btn btn-primary" onclick="createMvmLobby()">Создать лобби</button></div>' +
+      '<div class="muted small" style="margin-top:6px">Выбери одну из 5 операций — сервер запустится на первой карте. Когда команда прошла карту, владелец лобби нажимает «Карта пройдена → следующая» (сервер сам сменит карту). После последней карты все участники лобби автоматически получают +' + tokenReward + ' жетонов, случайную MvM-шапку (косметику) и случайное оружие; шанс золотого предмета — ' + goldChance + '%.</div>' +
+      '<div class="row" style="margin-top:10px">' + groups.map(g => '<span class="pill" title="' + esc(g.note || '') + '">' + esc(g.title) + ' · ' + esc((g.maps || []).map(m => m.map_title).join(' → ')) + '</span>').join('') + '</div></div>';
+  } else {
+    html += '<div class="card" style="margin-bottom:14px"><div class="muted small">Создавать MvM-лобби и запускать сервер может админ. Присоединяйся к открытому лобби ниже — после прохождения всех карт операции ты получишь +' + tokenReward + ' жетонов, случайную MvM-шапку и случайное оружие (шанс золотого — ' + goldChance + '%).</div></div>';
+  }
   if (!lobbies.length) {
     html += '<div class="empty-box">Открытых MvM-лобби нет. Создай первое и выбери операцию!</div>';
   } else {
@@ -902,14 +907,21 @@ function mvmTab() {
     lobbies.forEach(l => {
       const srv = l.server || {};
       const full = l.member_count >= l.max_players;
+      const total = l.total_maps || 1;
+      const prog = Math.min(l.progress || 0, total - 1);
+      const seq = (l.map_sequence || []).map((m, i) => {
+        const cur = i === prog;
+        return '<span class="pill"' + (cur ? ' style="color:#FFD24A;border-color:#c9a227"' : '') + '>' + (m.done ? '✓ ' : cur ? '▶ ' : '') + esc(m.map_title) + ' · ' + esc(m.mission_title) + '</span>';
+      }).join('');
       html += '<div class="card">' +
         '<div class="row"><span class="pill">MvM</span>' + (l.operation_label ? '<span class="pill">' + esc(l.operation_label) + '</span>' : '') +
-        (l.mission_label ? '<span class="pill">' + esc(l.mission_label) + '</span>' : '') +
+        '<span class="pill">Карта ' + (prog + 1) + ' из ' + total + '</span>' +
         '<span class="pill"><span class="online-dot ' + (srv.online ? 'on' : '') + '"></span>' + (srv.online ? 'онлайн' : 'офлайн') + '</span>' +
         '<span class="muted small" style="margin-left:auto">' + fmtDate(l.created_at) + '</span></div>' +
         '<div class="srv-name" style="margin-top:6px">' + esc(l.name) + '</div>' +
         '<div class="muted small">Владелец: ' + esc(l.owner ? l.owner.display_name : '?') + (l.owner ? ' (@' + esc(l.owner.username) + ')' : '') +
-        ' · ' + l.member_count + '/' + l.max_players + ' игроков' + (srv.map ? ' · ' + esc(srv.map) : '') + '</div>' +
+        ' · ' + l.member_count + '/' + l.max_players + ' игроков' + (l.current_map ? ' · ' + esc(l.current_map) : '') + '</div>' +
+        '<div class="row" style="margin-top:6px">' + seq + '</div>' +
         '<div class="row" style="margin-top:6px">' + (l.members || []).map(m => '<span class="pill"><span class="online-dot ' + (m.online ? 'on' : '') + '"></span>' + esc(m.display_name) + '</span>').join('') + '</div>' +
         (l.is_member ? '<div class="conn-box" style="margin-top:8px"><span>connect ' + esc(l.server_addr) + '</span>' +
           '<button class="btn btn-primary btn-sm" onclick="copyText(\'connect ' + esc(l.server_addr) + '\')">Копировать</button></div>' : '') +
@@ -919,8 +931,21 @@ function mvmTab() {
               ? '<button class="btn btn-red btn-sm" onclick="closeLobby(' + l.id + ')">Закрыть лобби</button>'
               : '<button class="btn btn-ghost btn-sm" onclick="leaveLobby(' + l.id + ')">Выйти из лобби</button>')
           : (full ? '<span class="pill">лобби заполнено</span>' : '<button class="btn btn-primary btn-sm" onclick="joinLobby(' + l.id + ')">Присоединиться</button>')) +
-        (l.is_member && srv.online ? '<button class="btn btn-sm" onclick="claimMvm(' + l.id + ')">Получить награду за операцию</button>' : '') +
+        (l.is_owner && l.can_advance ? '<button class="btn btn-primary btn-sm" onclick="advanceMvm(' + l.id + ')">' + (prog + 1 < total ? 'Карта пройдена → следующая' : 'Завершить операцию и получить награды') + '</button>' : '') +
         '</div></div>';
+    });
+    html += '</div>';
+  }
+  if (recent.length) {
+    html += '<h3 class="section" style="margin-top:18px">Мои награды MvM</h3><div class="grid cards">';
+    recent.forEach(r => {
+      const gold = r.golden || (r.cosmetic && r.cosmetic.golden) || (r.weapon && r.weapon.golden);
+      html += '<div class="card"' + (gold ? ' style="border-color:#c9a227"' : '') + '>' +
+        '<div class="row"><span class="pill">+' + r.tokens + ' ж.</span>' + (gold ? '<span class="pill" style="color:#FFD24A">ЗОЛОТО</span>' : '') +
+        '<span class="muted small" style="margin-left:auto">' + fmtDate(r.claimed_at) + '</span></div>' +
+        '<div class="muted small" style="margin-top:4px">' + esc(r.mission || '') + '</div>' +
+        '<div class="muted small">Шапка: ' + esc(r.cosmetic ? r.cosmetic.name : '') + (r.cosmetic && r.cosmetic.golden ? ' ★' : '') + '</div>' +
+        '<div class="muted small">Оружие: ' + esc(r.weapon ? r.weapon.name : '') + (r.weapon && r.weapon.golden ? ' ★' : '') + '</div></div>';
     });
     html += '</div>';
   }
@@ -928,20 +953,25 @@ function mvmTab() {
 }
 async function createMvmLobby() {
   const name = ($('mvmName') && $('mvmName').value || '').trim();
-  const mission = ($('mvmMission') && $('mvmMission').value) || 'gg_mannworks_machineslaughter';
+  const operation = ($('mvmOp') && $('mvmOp').value) || 'gear_grinder';
   const max_players = Math.max(1, Math.min(6, parseInt(($('mvmMax') && $('mvmMax').value) || '6', 10) || 6));
   if (name.length < 2) { showToast('Введи название лобби (минимум 2 символа)'); return; }
   try {
-    await api('/api/mvm/lobbies', { method: 'POST', body: { name, mission, max_players } });
-    showToast('MvM-лобби создано — сервер запускается');
+    await api('/api/mvm/lobbies', { method: 'POST', body: { name, operation, max_players } });
+    showToast('MvM-лобби создано — сервер запускается на первой карте');
     await refreshLobbies();
   } catch (e) { showToast(e.message); }
 }
-async function claimMvm(id) {
+async function advanceMvm(id) {
   try {
-    S.mvmReward = await api('/api/mvm/lobbies/' + id + '/claim', { method: 'POST', body: {} });
-    showToast('Награда получена: +' + S.mvmReward.tokens + ' жетонов, шапка и оружие');
-    try { await Promise.all([loadMe(), loadInventory(), loadWallet(), loadStats()]); } catch (e) { /* ignore */ }
+    const res = await api('/api/mvm/lobbies/' + id + '/advance', { method: 'POST', body: {} });
+    if (res.finished) {
+      S.mvmReward = res.my_reward;
+      showToast('Операция пройдена! Награды выданы всем участникам лобби');
+      try { await Promise.all([loadMe(), loadInventory(), loadWallet(), loadStats()]); } catch (e) { /* ignore */ }
+    } else if (res.advanced) {
+      showToast('Карта пройдена — загружается следующая карта операции');
+    }
     await refreshLobbies();
   } catch (e) { showToast(e.message); }
 }
@@ -2075,7 +2105,7 @@ function setClientOS(os) {
   localStorage.setItem('mcl_client_os', S.clientOS);
   const linux = S.clientOS === 'linux';
   document.querySelectorAll('.js-dl-link').forEach(a => {
-    a.href = linux ? '/files/mannco/launcher/MannCoLegacy-linux-x86_64.tar.gz' : '/files/mannco/launcher/MannCoLegacy.exe?v=20261253';
+    a.href = linux ? '/files/mannco/launcher/MannCoLegacy-linux-x86_64.tar.gz' : '/files/mannco/launcher/MannCoLegacy.exe?v=20261254';
     a.textContent = linux ? 'Скачать лаунчер для Linux (x86_64)' : 'Скачать лаунчер для Windows';
   });
   document.querySelectorAll('.js-dl-hint').forEach(el => {
@@ -2087,7 +2117,7 @@ function setClientOS(os) {
   document.querySelectorAll('.js-dl-linux').forEach(b => b.classList.toggle('btn-primary', linux));
 }
 function androidTab() {
-  const apk = '/files/mannco/android/MannCoLegacy.apk?v=20261253';
+  const apk = '/files/mannco/android/MannCoLegacy.apk?v=20261254';
   const feats = [
     ['🎮', 'Играть', 'Публичные серверы, приватные серверы админов, приглашения (принять / отклонить) и команда connect в один тап'],
     ['🎒', 'Предметы', 'Инвентарь с поиском и сортировкой, магазин, дропы с таймером и маркет (покупка, продажа, снятие лотов)'],
