@@ -249,6 +249,8 @@ CREATE TABLE IF NOT EXISTS custom_lobbies(
   name TEXT NOT NULL,
   mode TEXT NOT NULL DEFAULT 'pub',
   server_addr TEXT NOT NULL,
+  operation TEXT NOT NULL DEFAULT '',
+  admin_server_id INTEGER NOT NULL DEFAULT 0,
   max_players INTEGER NOT NULL DEFAULT 12,
   created_at REAL NOT NULL,
   status TEXT NOT NULL DEFAULT 'open'
@@ -428,6 +430,8 @@ def init_db():
             conn.execute("UPDATE users SET steam_id=? WHERE id=?", (steam_steamid(_u["id"]), _u["id"]))
     conn.execute("UPDATE users SET gc_hash=''")
     _ensure_col(conn, "items", "defindex", "INTEGER")
+    _ensure_col(conn, "custom_lobbies", "operation", "TEXT NOT NULL DEFAULT ''")
+    _ensure_col(conn, "custom_lobbies", "admin_server_id", "INTEGER NOT NULL DEFAULT 0")
     _ensure_col(conn, "items", "image_inventory", "TEXT NOT NULL DEFAULT ''")
     _ensure_col(conn, "items", "item_class", "TEXT NOT NULL DEFAULT ''")
     _ensure_col(conn, "items", "slot", "TEXT NOT NULL DEFAULT ''")
@@ -876,6 +880,23 @@ class TradeIn(BaseModel):
 class MarketListIn(BaseModel):
     inv_id: int
     price: int
+
+
+MVM_OPERATIONS = [
+    {"id": "mvm_mannworks", "map": "mvm_mannworks", "title": "Mannworks", "note": "Завод Mann Co. · стартовая операция"},
+    {"id": "mvm_coaltown", "map": "mvm_coaltown", "title": "Coal Town", "note": "Городок Coal Town · ночная оборона"},
+    {"id": "mvm_decoy", "map": "mvm_decoy", "title": "Decoy", "note": "Операция Decoy · лесная база"},
+    {"id": "mvm_bigrock", "map": "mvm_bigrock", "title": "Big Rock", "note": "Big Rock · пустынное шоссе"},
+    {"id": "mvm_mannhattan", "map": "mvm_mannhattan", "title": "Mannhattan", "note": "Mannhattan · город роботов"},
+    {"id": "mvm_rottenburg", "map": "mvm_rottenburg", "title": "Rottenburg", "note": "Rottenburg · средневековый город"},
+    {"id": "mvm_ghost_town", "map": "mvm_ghost_town", "title": "Ghost Town", "note": "Ghost Town · город-призрак"},
+]
+
+
+class MvmLobbyIn(BaseModel):
+    name: str
+    operation: str = "mvm_mannworks"
+    max_players: int = 6
 
 
 class LobbyCreateIn(BaseModel):
@@ -2300,6 +2321,112 @@ def market_buy(listing_id: int, user: dict = Depends(current_user)):
 
 
 # ---------------------------------------------------------------------------
+# source RCON (for admin servers) + automatic bot ready in comp mode
+# ---------------------------------------------------------------------------
+
+def _rcon_packet(rid: int, ptype: int, body: str) -> bytes:
+    b = body.encode("utf-8") + b"\x00\x00"
+    return struct.pack("<iii", len(b) + 8, rid, ptype) + b
+
+
+def _rcon_read_packet(sock):
+    def recvn(n):
+        data = b""
+        while len(data) < n:
+            c = sock.recv(n - len(data))
+            if not c:
+                raise EOFError("rcon closed")
+            data += c
+        return data
+    n = struct.unpack("<i", recvn(4))[0]
+    data = recvn(n)
+    rid, typ = struct.unpack("<ii", data[:8])
+    body = data[8:-2].decode("utf-8", "replace") if len(data) >= 10 else ""
+    return rid, typ, body
+
+
+def _rcon_exec(port: int, password: str, commands, timeout: float = 1.2) -> bool:
+    """Executes console commands on an admin server via Source RCON (TCP, -usercon)."""
+    if not password or not commands:
+        return False
+    last_err = None
+    for host in (ADMIN_SRV_HOST, "127.0.0.1"):
+        s = None
+        try:
+            s = socket.create_connection((host, int(port)), timeout=timeout)
+            s.settimeout(timeout)
+            s.sendall(_rcon_packet(1, 3, password))
+            authed = False
+            deadline = time.time() + timeout + 0.6
+            while time.time() < deadline:
+                try:
+                    rid, typ, _ = _rcon_read_packet(s)
+                except socket.timeout:
+                    break
+                if rid == -1:
+                    return False
+                if typ == 2 and rid == 1:
+                    authed = True
+                    break
+            if not authed:
+                return False
+            for i, cmd in enumerate(commands, 10):
+                s.sendall(_rcon_packet(i, 2, cmd))
+                time.sleep(0.03)
+                # drain what is already available, do not wait long
+                dead = time.time() + 0.15
+                while time.time() < dead:
+                    try:
+                        s.settimeout(0.05)
+                        _rcon_read_packet(s)
+                    except Exception:
+                        break
+                s.settimeout(timeout)
+            return True
+        except Exception as e:
+            last_err = e
+        finally:
+            try:
+                if s:
+                    s.close()
+            except Exception:
+                pass
+    return False
+
+
+def comp_bot_ready_loop():
+    """When at least one human is on an admin comp server, mark all bots ready whenever the player readies up."""
+    time.sleep(4.0)
+    while True:
+        try:
+            conn = db()
+            try:
+                rows = conn.execute(
+                    "SELECT id, game_port, rcon_password FROM admin_servers WHERE mode='comp' AND bots>0 AND status IN ('running','starting')"
+                ).fetchall()
+            finally:
+                conn.close()
+            for r in rows:
+                port = int(r["game_port"] or 0)
+                if not port:
+                    continue
+                info = _a2s_info(ADMIN_SRV_HOST, port, 0.3) or _a2s_info("127.0.0.1", port, 0.25)
+                if not info:
+                    continue
+                humans = max(0, int(info.get("players") or 0) - int(info.get("bots") or 0))
+                if humans < 1:
+                    continue
+                _rcon_exec(port, r["rcon_password"], [
+                    "sv_cheats 1",
+                    "bot_command all tournament_player_readystate 1",
+                    "sv_cheats 0",
+                ], timeout=0.8)
+        except Exception:
+            pass
+        time.sleep(2.0)
+
+
+# ---------------------------------------------------------------------------
 # servers + activity
 # ---------------------------------------------------------------------------
 
@@ -2432,6 +2559,7 @@ def _lobby_remove_member(conn, lobby_id: int, user_id: int):
             conn.execute("UPDATE custom_lobbies SET owner_id=? WHERE id=?", (nxt["user_id"], lobby_id))
         else:
             conn.execute("UPDATE custom_lobbies SET status='closed' WHERE id=?", (lobby_id,))
+            _release_lobby_server(conn, row)
 
 
 @app.post("/api/lobbies/{lobby_id}/leave")
@@ -2459,8 +2587,107 @@ def lobby_close(lobby_id: int, user: dict = Depends(current_user)):
             raise HTTPException(403, "Закрыть лобби может только владелец")
         conn.execute("UPDATE custom_lobbies SET status='closed' WHERE id=?", (lobby_id,))
         conn.execute("DELETE FROM custom_lobby_members WHERE lobby_id=?", (lobby_id,))
+        _release_lobby_server(conn, row)
         conn.commit()
         return {"ok": True}
+    finally:
+        conn.close()
+
+
+def _release_lobby_server(conn, row):
+    try:
+        sid = int(row["admin_server_id"] or 0)
+    except Exception:
+        sid = 0
+    if sid <= 0 or row["mode"] != "mvm":
+        return
+    try:
+        srow = conn.execute("SELECT * FROM admin_servers WHERE id=?", (sid,)).fetchone()
+        if srow and srow["status"] in ("starting", "running"):
+            _srv_stop_process(dict(srow))
+            conn.execute("UPDATE admin_servers SET status='stopped', error='', stopped_at=? WHERE id=?", (time.time(), sid))
+            conn.commit()
+    except Exception:
+        pass
+
+
+def _mvm_op(op_id: str):
+    for o in MVM_OPERATIONS:
+        if o["id"] == op_id:
+            return o
+    return None
+
+
+def _mvm_fixed_addr(op_id: str) -> str:
+    for s in _master_servers_raw():
+        mapname = (s.get("map") or "").strip().lower()
+        text = ((s.get("title") or "") + " " + (s.get("note") or "")).lower()
+        if mapname == op_id or op_id in text:
+            addr = _relay_addr(s.get("addr") or "")
+            if addr:
+                return addr
+    return ""
+
+
+@app.get("/api/mvm/lobbies")
+def mvm_lobbies(user: dict = Depends(current_user)):
+    conn = db()
+    try:
+        now = time.time()
+        expired = conn.execute("SELECT * FROM custom_lobbies WHERE status='open' AND mode='mvm' AND created_at < ?", (now - LOBBY_TTL,)).fetchall()
+        for r in expired:
+            _release_lobby_server(conn, r)
+        conn.execute("UPDATE custom_lobbies SET status='closed' WHERE status='open' AND created_at < ?", (now - LOBBY_TTL,))
+        conn.execute("DELETE FROM custom_lobby_members WHERE lobby_id IN (SELECT id FROM custom_lobbies WHERE status!='open')")
+        conn.commit()
+        smap = _lobby_server_map()
+        rows = conn.execute("SELECT * FROM custom_lobbies WHERE status='open' AND mode='mvm' ORDER BY created_at DESC LIMIT 60").fetchall()
+        return {"operations": MVM_OPERATIONS, "lobbies": [_lobby_dict(conn, r, user["id"], smap) for r in rows]}
+    finally:
+        conn.close()
+
+
+@app.post("/api/mvm/lobbies")
+def mvm_lobby_create(body: MvmLobbyIn, user: dict = Depends(current_user)):
+    name = re.sub(r'[\x00-\x1f"]', "", (body.name or "")).strip()[:40]
+    if len(name) < 2:
+        raise HTTPException(400, "Название лобби: минимум 2 символа")
+    op = _mvm_op((body.operation or "").strip().lower())
+    if not op:
+        raise HTTPException(400, "Неизвестная MvM-операция")
+    maxp = max(1, min(int(body.max_players or 6), 6))
+    sid = 0
+    addr = ""
+    if user.get("is_admin"):
+        srv = admin_server_create(AdminServerIn(name=name, mode="mvm", map=op["map"], bots=0, max_players=maxp, privacy="public"), user)
+        sid = int(srv.get("id") or 0)
+        addr = srv.get("addr") or ""
+    else:
+        addr = _mvm_fixed_addr(op["id"])
+        if not addr:
+            raise HTTPException(403, "Эту операцию сейчас можно запустить только админу — выбери Mannworks, Coal Town или Mannhattan")
+    if not addr:
+        raise HTTPException(400, "Не удалось определить адрес сервера")
+    conn = db()
+    try:
+        now = time.time()
+        old = conn.execute("SELECT * FROM custom_lobbies WHERE owner_id=? AND status='open'", (user["id"],)).fetchall()
+        for r in old:
+            _release_lobby_server(conn, r)
+        if old:
+            q = ",".join("?" for _ in old)
+            ids = [r["id"] for r in old]
+            conn.execute(f"DELETE FROM custom_lobby_members WHERE lobby_id IN ({q})", ids)
+            conn.execute(f"UPDATE custom_lobbies SET status='closed' WHERE id IN ({q})", ids)
+        cur = conn.execute(
+            "INSERT INTO custom_lobbies(owner_id, name, mode, server_addr, operation, admin_server_id, max_players, created_at, status) VALUES(?,?,?,?,?,?,?,?, 'open')",
+            (user["id"], name, "mvm", addr, op["id"], sid, maxp, now),
+        )
+        lid = cur.lastrowid
+        conn.execute("INSERT INTO custom_lobby_members(lobby_id, user_id, joined_at) VALUES(?,?,?)", (lid, user["id"], now))
+        conn.commit()
+        row = conn.execute("SELECT * FROM custom_lobbies WHERE id=?", (lid,)).fetchone()
+        return _lobby_dict(conn, row, user["id"], _lobby_server_map())
     finally:
         conn.close()
 
@@ -2496,6 +2723,8 @@ def _lobby_dict(conn, row, viewer_id: int, smap: dict):
     return {
         "id": row["id"], "name": row["name"], "mode": row["mode"],
         "mode_label": LOBBY_MODES.get(row["mode"], row["mode"]),
+        "operation": (row["operation"] if "operation" in row.keys() else ""),
+        "operation_label": ((_mvm_op(row["operation"] if "operation" in row.keys() else "") or {}).get("title", "")),
         "server_addr": row["server_addr"], "server": server,
         "max_players": row["max_players"], "created_at": row["created_at"],
         "owner": public_user(owner) if owner else None, "members": members,
@@ -2829,6 +3058,8 @@ def _srv_write_cfg(row):
         lines += [
             "mp_tournament 1", "mp_tournament_restart 0", "mp_winlimit 5", "mp_timelimit 30", "mp_maxrounds 0",
             "mp_autoteambalance 0", "mp_teams_unbalance_limit 0",
+            "mp_tournament_readymode 1", "mp_tournament_readymode_min 1",
+            "mp_tournament_readymode_team_size 1", "mp_tournament_readymode_countdown 5",
             "tf_damage_disablespread 1", "tf_weapon_criticals 1", "tf_weapon_criticals_melee 1",
         ]
     else:
@@ -4064,3 +4295,4 @@ def on_startup():
     threading.Thread(target=drop_loop, daemon=True).start()
     threading.Thread(target=gc_sync_loop, daemon=True).start()
     threading.Thread(target=_admin_srv_boot_sync, daemon=True).start()
+    threading.Thread(target=comp_bot_ready_loop, daemon=True).start()
