@@ -3427,13 +3427,15 @@ def _srv_write_cfg(row):
             "mp_autoteambalance 0", "mp_teams_unbalance_limit 0",
             "tf_damage_disablespread 1", "tf_weapon_criticals 1", "tf_weapon_criticals_melee 1",
         ]
-    lines += [
-        f"tf_bot_quota {bots}",
-        "tf_bot_quota_mode normal",
-        "tf_bot_join_after_player 0",
-        "tf_bot_auto_vacate 0",
-        "tf_bot_difficulty 2",
-    ]
+    if mode != "mvm":
+        # MvM uses its own population manager; tf_bot_* lines break MvM map startup on 2015 build.
+        lines += [
+            f"tf_bot_quota {bots}",
+            "tf_bot_quota_mode normal",
+            "tf_bot_join_after_player 0",
+            "tf_bot_auto_vacate 0",
+            "tf_bot_difficulty 2",
+        ]
     cfg_path = os.path.join(ADMIN_SRV_CFG_DIR, f"mcl_srv_{sid}.cfg")
     cyc_path = os.path.join(ADMIN_SRV_CFG_DIR, f"mcl_srv_{sid}_mapcycle.txt")
     with open(cfg_path, "w", encoding="utf-8") as f:
@@ -3467,7 +3469,7 @@ def _srv_start_process(d):
         "--property=Environment=HOME=/opt/tf2srv",
         os.path.join(ADMIN_SRV_ROOT, "srcds_run"),
         "-game", "tf", "-console", "-insecure", "-usercon",
-        "-port", str(d["game_port"]), "+maxplayers", str(d["max_players"]),
+        "-port", str(d["game_port"]), "+maxplayers", ("32" if d.get("mode") == "mvm" else str(d["max_players"])),
         "+exec", f"mcl_srv_{d['id']}.cfg", "+map", d["map"], "+log", "on",
     ]
     try:
