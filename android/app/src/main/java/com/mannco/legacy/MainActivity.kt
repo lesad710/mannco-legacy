@@ -187,7 +187,7 @@ class MainActivity : AppCompatActivity() {
                     val w = res.o("welcome_drop")
                     if (w != null) toast("Первый дроп: ${w.s("name")}")
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                } catch (e: Exception) {
+                catch (e: Exception) {
                     RemoteLog.log("Auth", "login error: ${e.javaClass.name}: ${e.message}")
                     msg.setTextColor(C.bad)
                     msg.text = e.message ?: "Ошибка входа"
@@ -259,7 +259,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 applyMe(Api.getObj("/api/me"))
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 // ignore (401 handled by Api.onUnauthorized)
             }
         }
@@ -284,7 +284,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 Api.post("/api/logout")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 // ignore
             }
             Api.saveToken(null)
@@ -298,7 +298,7 @@ class MainActivity : AppCompatActivity() {
                 val resp = Api.getObj("/api/users/$userId/inventory")
                 showUserDialog(this@MainActivity, resp)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 toast(e.message ?: "Не удалось загрузить профиль")
             }
         }
@@ -328,7 +328,7 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton("Закрыть", null)
                 .show()
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        } catch (e: Exception) {
+        catch (e: Exception) {
             // ignore
         }
     }

@@ -113,7 +113,7 @@ class AdminFragment : Fragment() {
                 limits = d.o("limits")
                 if (section == "servers") renderServers()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 if (section == "servers") {
                     val b = vbox(14, 14)
                     b.add(errorBox(e.message ?: "Ошибка загрузки серверов"))
@@ -371,7 +371,7 @@ class AdminFragment : Fragment() {
                 fName = ""; fInvites = ""; fMax = ""; fBots = 0
                 loadServers()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 toast(e.message ?: "Ошибка создания сервера")
             }
         }
@@ -384,7 +384,7 @@ class AdminFragment : Fragment() {
                 toast(if (action == "stop") "Сервер остановлен" else "Сервер запускается")
                 loadServers()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
         }
@@ -397,7 +397,7 @@ class AdminFragment : Fragment() {
                 toast(if (privacy == "invite") "Сервер теперь приватный" else "Сервер теперь публичный")
                 loadServers()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
         }
@@ -414,7 +414,7 @@ class AdminFragment : Fragment() {
                         toast("Сервер удалён")
                         loadServers()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    } catch (e: Exception) {
+                    catch (e: Exception) {
                         toast(e.message ?: "Ошибка")
                     }
                 }
@@ -430,7 +430,7 @@ class AdminFragment : Fragment() {
                 toast(r.s("invite_message").ifEmpty { "Приглашение отправлено" })
                 loadServers()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 toast(e.message ?: "Ошибка приглашения")
             }
         }
@@ -443,7 +443,7 @@ class AdminFragment : Fragment() {
                 toast("Приглашение отозвано")
                 loadServers()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
         }
@@ -463,7 +463,7 @@ class AdminFragment : Fragment() {
                 adminStats = st
                 if (section == "users") renderUsers()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 if (section == "users") {
                     val b = vbox(14, 14)
                     b.add(errorBox(e.message ?: "Ошибка загрузки игроков"))
@@ -569,7 +569,7 @@ class AdminFragment : Fragment() {
                 toast("Готово")
                 loadUsers()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
         }
@@ -596,7 +596,7 @@ class AdminFragment : Fragment() {
                 toast(if (ban) "Игрок забанен" else "Игрок разбанен")
                 loadUsers()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
         }
@@ -614,7 +614,7 @@ class AdminFragment : Fragment() {
                         toast(if (flag) "Права администратора выданы" else "Права администратора сняты")
                         loadUsers()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    } catch (e: Exception) {
+                    catch (e: Exception) {
                         toast(e.message ?: "Ошибка")
                     }
                 }
@@ -634,7 +634,7 @@ class AdminFragment : Fragment() {
                         toast("Все предметы выданы")
                         loadUsers()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    } catch (e: Exception) {
+                    catch (e: Exception) {
                         toast(e.message ?: "Ошибка")
                     }
                 }
@@ -654,7 +654,7 @@ class AdminFragment : Fragment() {
                         toast("Инвентарь очищен")
                         loadUsers()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    } catch (e: Exception) {
+                    catch (e: Exception) {
                         toast(e.message ?: "Ошибка")
                     }
                 }

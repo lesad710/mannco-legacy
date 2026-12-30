@@ -218,7 +218,7 @@ class PlayFragment : Fragment() {
                 toast("Приглашение принято")
                 load()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
         }
@@ -231,7 +231,7 @@ class PlayFragment : Fragment() {
                 toast("Приглашение отклонено")
                 load()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
         }

@@ -210,7 +210,7 @@ class SocialFragment : Fragment() {
                 }
                 setContent(scrollWrap(b))
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 setContent(errorView("Ошибка загрузки: ${e.message}", "Повторить") { showFriends() })
             }
         }
@@ -231,7 +231,7 @@ class SocialFragment : Fragment() {
                 toast(if (r.s("status") == "accepted") "Теперь вы друзья" else "Заявка отправлена")
                 showFriends()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
         }
@@ -244,7 +244,7 @@ class SocialFragment : Fragment() {
                 toast(if (accept) "Заявка принята" else "Заявка отклонена")
                 showFriends()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
         }
@@ -260,7 +260,7 @@ class SocialFragment : Fragment() {
                         toast("Готово")
                         showFriends()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    } catch (e: Exception) {
+                    catch (e: Exception) {
                         toast(e.message ?: "Ошибка")
                     }
                 }
@@ -307,7 +307,7 @@ class SocialFragment : Fragment() {
                 b.add(ctx.tv("Новые обмены создаются на сайте; здесь можно принять, отклонить или отменить предложение.", 10.5f, C.muted), top = 8)
                 setContent(scrollWrap(b))
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 setContent(errorView("Ошибка загрузки обменов: ${e.message}", "Повторить") { showTrades() })
             }
         }
@@ -378,7 +378,7 @@ class SocialFragment : Fragment() {
                     mainActivity()?.refreshMe()
                     showTrades()
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                } catch (e: Exception) {
+                catch (e: Exception) {
                     toast(e.message ?: "Ошибка")
                 }
             }
@@ -451,7 +451,7 @@ class SocialFragment : Fragment() {
                                 Api.post("/api/chats/$chatWith/messages", JSONObject().put("body", textBody))
                                 showChats()
                             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                            } catch (e: Exception) {
+                            catch (e: Exception) {
                                 toast(e.message ?: "Ошибка отправки")
                             }
                         }
@@ -475,7 +475,7 @@ class SocialFragment : Fragment() {
                                 if (found == null) toast("Игрок не найден")
                                 else startChat(found.i("id"), found)
                             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                            } catch (e: Exception) {
+                            catch (e: Exception) {
                                 toast(e.message ?: "Ошибка поиска")
                             }
                         }
@@ -512,7 +512,7 @@ class SocialFragment : Fragment() {
                     setContent(scrollWrap(b))
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 setContent(errorView("Ошибка загрузки чатов: ${e.message}", "Повторить") { showChats() })
             }
         }
@@ -564,7 +564,7 @@ class SocialFragment : Fragment() {
                     setContent(scrollWrap(forumListView(list, threads, ctx)))
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 if (forumOpenId > 0) { forumOpenId = -1; forumThread = null }
                 setContent(errorView("Ошибка загрузки форума: ${e.message}", "Повторить") { showForum() })
             }
@@ -601,7 +601,7 @@ class SocialFragment : Fragment() {
                     toast("Тема создана")
                     showForum()
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                } catch (e: Exception) {
+                catch (e: Exception) {
                     toast(e.message ?: "Ошибка")
                 }
             }
@@ -697,7 +697,7 @@ class SocialFragment : Fragment() {
                     Api.post("/api/forum/threads/${t.i("id")}/replies", JSONObject().put("body", text))
                     showForum()
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                } catch (e: Exception) {
+                catch (e: Exception) {
                     toast(e.message ?: "Ошибка")
                 }
             }
@@ -718,7 +718,7 @@ class SocialFragment : Fragment() {
                         toast("Тема удалена")
                         showForum()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    } catch (e: Exception) {
+                    catch (e: Exception) {
                         toast(e.message ?: "Ошибка")
                     }
                 }
@@ -737,7 +737,7 @@ class SocialFragment : Fragment() {
                         toast("Ответ удалён")
                         showForum()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    } catch (e: Exception) {
+                    catch (e: Exception) {
                         toast(e.message ?: "Ошибка")
                     }
                 }

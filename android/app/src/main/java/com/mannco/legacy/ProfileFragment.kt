@@ -65,7 +65,7 @@ class ProfileFragment : Fragment() {
                 host.removeAllViews()
                 host.addView(render(me, stats, wallet, tfa))
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 host.removeAllViews()
                 val b = vbox(14, 12)
                 b.add(errorBox(e.message ?: "Ошибка загрузки профиля"))
@@ -166,7 +166,7 @@ class ProfileFragment : Fragment() {
                     toast("Пароль изменён")
                     cur.setText(""); nw.setText(""); nw2.setText("")
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                } catch (e: Exception) {
+                catch (e: Exception) {
                     toast(e.message ?: "Ошибка")
                 }
             }
@@ -287,7 +287,7 @@ class ProfileFragment : Fragment() {
                 if (secret.isEmpty()) { toast("Не удалось начать настройку 2FA"); return@launch }
                 showEnableTwoFaDialog(username, secret)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
         }
@@ -323,7 +323,7 @@ class ProfileFragment : Fragment() {
                     showRecoveryCodes(res.a("recovery_codes").strs())
                     load()
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                } catch (e: Exception) {
+                catch (e: Exception) {
                     toast(e.message ?: "Ошибка")
                 }
             }
@@ -358,7 +358,7 @@ class ProfileFragment : Fragment() {
                     showRecoveryCodes(r.a("recovery_codes").strs())
                     load()
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                } catch (e: Exception) {
+                catch (e: Exception) {
                     toast(e.message ?: "Ошибка")
                 }
             }
@@ -382,7 +382,7 @@ class ProfileFragment : Fragment() {
                     toast("Двухфакторная аутентификация отключена")
                     load()
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                } catch (e: Exception) {
+                catch (e: Exception) {
                     toast(e.message ?: "Ошибка")
                 }
             }
@@ -421,7 +421,7 @@ class ProfileFragment : Fragment() {
                 toast("Профиль сохранён")
                 load()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 toast(e.message ?: "Ошибка сохранения")
             }
         }
@@ -440,7 +440,7 @@ class ProfileFragment : Fragment() {
                 (activity as? MainActivity)?.refreshMe()
                 load()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 toast(e.message ?: "Ошибка загрузки аватарки")
             }
         }
@@ -454,7 +454,7 @@ class ProfileFragment : Fragment() {
                 (activity as? MainActivity)?.refreshMe()
                 load()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            } catch (e: Exception) {
+            catch (e: Exception) {
                 toast(e.message ?: "Ошибка")
             }
         }
@@ -468,7 +468,7 @@ class ProfileFragment : Fragment() {
                     try {
                         Api.post("/api/logout")
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    } catch (e: Exception) {
+                    catch (e: Exception) {
                     }
                     Api.saveToken(null)
                     activity?.recreate()
