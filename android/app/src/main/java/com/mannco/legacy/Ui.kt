@@ -270,10 +270,19 @@ fun LinearLayout.add(
     start: Int = 0,
     end: Int = 0,
     bottom: Int = 0,
-    w: Int = ViewGroup.LayoutParams.MATCH_PARENT,
+    w: Int = Int.MIN_VALUE,
     h: Int = ViewGroup.LayoutParams.WRAP_CONTENT
 ): View {
-    val lp = LinearLayout.LayoutParams(w, h)
+    // In a horizontal row a MATCH_PARENT child (especially with weight) steals the
+    // whole row and pushes its siblings (inputs, titles, pills) off screen. Use
+    // 0dp + weight for weighted horizontal children and WRAP_CONTENT otherwise;
+    // in vertical containers the default stays MATCH_PARENT.
+    val width = if (w != Int.MIN_VALUE) w else when {
+        orientation == LinearLayout.HORIZONTAL && weight > 0f -> 0
+        orientation == LinearLayout.HORIZONTAL -> ViewGroup.LayoutParams.WRAP_CONTENT
+        else -> ViewGroup.LayoutParams.MATCH_PARENT
+    }
+    val lp = LinearLayout.LayoutParams(width, h)
     lp.weight = weight
     lp.setMargins(d(start), d(top), d(end), d(bottom))
     addView(v, lp)
