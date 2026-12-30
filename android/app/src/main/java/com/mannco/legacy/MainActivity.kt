@@ -36,6 +36,7 @@ class MainActivity : AppCompatActivity() {
                 if (!isFinishing && !isDestroyed) showAuth()
             }
         }
+        RemoteLog.log("Main", "onCreate token=${Api.isLoggedIn()}")
         if (Api.isLoggedIn()) showMain() else showAuth()
         window.decorView.post { checkCrashReport() }
     }
@@ -47,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAuth() {
+        RemoteLog.log("Main", "showAuth")
         stopAuthTicker()
         tokenChip = null
         bottomNav = null
@@ -155,7 +157,9 @@ class MainActivity : AppCompatActivity() {
                     if (codeVal.isNotEmpty()) body.put("code", codeVal)
                     msg.text = ""
                     submit.isEnabled = false
+                    RemoteLog.log("Auth", "submit login=$isLogin user=$u")
                     val res = Api.post(if (isLogin) "/api/login" else "/api/register", body, auth = false)
+                    RemoteLog.log("Auth", "response twofa=${res.b("twofa_required")} hasToken=${res.s("token").isNotEmpty()}")
                     if (res.b("twofa_required")) {
                         needs2fa = true
                         code.visibility = View.VISIBLE
@@ -178,10 +182,12 @@ class MainActivity : AppCompatActivity() {
                         // keep the secret already stored locally; nothing else to do
                     }
                     Api.saveToken(tk)
+                    RemoteLog.log("Auth", "token saved, entering main")
                     showMain()
                     val w = res.o("welcome_drop")
                     if (w != null) toast("Первый дроп: ${w.s("name")}")
                 } catch (e: Exception) {
+                    RemoteLog.log("Auth", "login error: ${e.javaClass.name}: ${e.message}")
                     msg.setTextColor(C.bad)
                     msg.text = e.message ?: "Ошибка входа"
                     submit.isEnabled = true
@@ -195,8 +201,10 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- main shell
     private fun showMain() {
+        RemoteLog.log("Main", "showMain start")
         stopAuthTicker()
         setContentView(R.layout.activity_main)
+        RemoteLog.log("Main", "showMain setContentView ok")
         tokenChip = findViewById(R.id.tokenChip)
         bottomNav = findViewById(R.id.bottomNav)
         val logout = findViewById<TextView>(R.id.logoutBtn)
@@ -214,9 +222,11 @@ class MainActivity : AppCompatActivity() {
         bottomNav?.selectedItemId = R.id.nav_play
         if (supportFragmentManager.findFragmentById(R.id.content) == null) showFragment(PlayFragment())
         refreshMe()
+        RemoteLog.log("Main", "showMain done")
     }
 
     private fun showFragment(f: Fragment) {
+        RemoteLog.log("Main", "showFragment ${f.javaClass.simpleName}")
         supportFragmentManager.beginTransaction().replace(R.id.content, f).commitAllowingStateLoss()
     }
 

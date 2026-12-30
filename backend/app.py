@@ -315,6 +315,19 @@ CREATE TABLE IF NOT EXISTS chat_messages(
   read_at REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_chat_pair ON chat_messages(from_user, to_user, id);
+CREATE TABLE IF NOT EXISTS client_logs(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at REAL NOT NULL,
+  platform TEXT NOT NULL DEFAULT '',
+  app_version TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'log',
+  message TEXT NOT NULL DEFAULT '',
+  device TEXT NOT NULL DEFAULT '',
+  user_id INTEGER NOT NULL DEFAULT 0,
+  username TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_client_logs_created ON client_logs(created_at);
 """
 
 MM_WAIT = float(os.environ.get("MANNCO_MM_WAIT", "5"))
@@ -3869,6 +3882,96 @@ def chat_message_send(other_id: int, body: ChatMessageIn, user: dict = Depends(c
         conn.commit()
         r = conn.execute("SELECT * FROM chat_messages WHERE id=?", (cur.lastrowid,)).fetchone()
         return _chat_message_dict(r, user["id"])
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# client logs (Android / launcher diagnostics — uploaded immediately)
+# ---------------------------------------------------------------------------
+
+CLIENT_LOG_DIR = os.environ.get("MANNCO_CLIENT_LOG_DIR", os.path.join(BASE, "client_logs"))
+
+
+class ClientLogIn(BaseModel):
+    platform: str = "android"
+    app_version: str = ""
+    kind: str = "log"
+    message: str = ""
+    device: str = ""
+    client_ts: Optional[float] = None
+
+
+@app.post("/api/client-log")
+def client_log(body: ClientLogIn, request: Request, authorization: str = Header(default=None)):
+    """Принимает логи и краш-репорты клиентов (Android/лаунчер). Не требует входа."""
+    platform = _clean_text(body.platform, 24) or "unknown"
+    app_version = _clean_text(body.app_version, 32)
+    kind = _clean_text(body.kind, 16) or "log"
+    message = (body.message or "").replace("\r\n", "\n").replace("\r", "\n")[:20000]
+    device = _clean_text(body.device, 200)
+    uid = 0
+    uname = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        try:
+            token = authorization.split(" ", 1)[1].strip()
+            conn0 = db()
+            try:
+                u = conn0.execute(
+                    "SELECT u.id, u.username FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires_at>?",
+                    (token, time.time()),
+                ).fetchone()
+                if u:
+                    uid, uname = int(u["id"]), str(u["username"])
+            finally:
+                conn0.close()
+        except Exception:
+            pass
+    ip = ""
+    try:
+        ip = (request.client.host if request.client else "") or ""
+    except Exception:
+        pass
+    now = time.time()
+    conn = db()
+    try:
+        cur = conn.execute(
+            "INSERT INTO client_logs(created_at, platform, app_version, kind, message, device, user_id, username, ip) VALUES(?,?,?,?,?,?,?,?,?)",
+            (now, platform, app_version, kind, message, device, uid, uname, ip),
+        )
+        conn.commit()
+        log_id = cur.lastrowid
+    finally:
+        conn.close()
+    try:
+        os.makedirs(CLIENT_LOG_DIR, exist_ok=True)
+        path = os.path.join(CLIENT_LOG_DIR, f"{platform}.log")
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(f"===== {time.strftime('%Y-%m-%d %H:%M:%S')} #{log_id} kind={kind} v={app_version} user={uname or '-'} ip={ip} device={device} =====\n")
+            f.write(message + "\n")
+        print(f"[CLIENT-LOG] {platform} {kind} v{app_version} user={uname or '-'} device={device}: {message[:300].replace(chr(10), ' | ')}", flush=True)
+    except Exception:
+        pass
+    return {"ok": True, "id": int(log_id or 0)}
+
+
+@app.get("/api/admin/client-logs")
+def admin_client_logs(limit: int = 100, kind: str = "", platform: str = "", admin: dict = Depends(current_admin)):
+    limit = max(1, min(int(limit or 100), 500))
+    conn = db()
+    try:
+        q = "SELECT * FROM client_logs WHERE 1=1"
+        args = []
+        if kind.strip():
+            q += " AND kind=?"
+            args.append(kind.strip())
+        if platform.strip():
+            q += " AND platform=?"
+            args.append(platform.strip())
+        q += " ORDER BY id DESC LIMIT ?"
+        args.append(limit)
+        rows = conn.execute(q, args).fetchall()
+        return {"logs": [dict(r) for r in rows]}
     finally:
         conn.close()
 

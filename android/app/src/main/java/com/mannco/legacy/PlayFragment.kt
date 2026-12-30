@@ -30,16 +30,26 @@ class PlayFragment : Fragment() {
     private fun load() {
         if (loading) return
         loading = true
+        RemoteLog.log("Play", "load start")
         viewLifecycleOwner.lifecycleScope.launch {
             try {
                 val me = Api.getObj("/api/me")
+                RemoteLog.log("Play", "me ok id=${me.i("id")} admin=${me.b("is_admin")}")
                 (activity as? MainActivity)?.applyMe(me)
                 val servers = Api.getArr("/api/servers").objs()
+                RemoteLog.log("Play", "servers=${servers.size}")
                 val invites = Api.getObj("/api/invites").a("pending").objs()
+                RemoteLog.log("Play", "invites=${invites.size}")
                 val mine = Api.getArr("/api/my-servers").objs()
+                RemoteLog.log("Play", "myServers=${mine.size}, render start")
                 render(me, servers, invites, mine)
+                RemoteLog.log("Play", "render done")
             } catch (e: Exception) {
+                RemoteLog.log("Play", "load error: ${e.javaClass.name}: ${e.message}")
                 renderError(e.message ?: "Ошибка загрузки")
+            } catch (t: Throwable) {
+                RemoteLog.log("Play", "load fatal: ${t.javaClass.name}: ${t.message}")
+                renderError(t.message ?: "Ошибка загрузки")
             } finally {
                 loading = false
             }

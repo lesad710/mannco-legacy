@@ -24,9 +24,10 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="MannCo Legacy"
+            android:typeface="sans"
             android:textColor="#F2E8D5"
             android:textSize="15sp"
-            android:fontFamily="@font/unbounded_semibold"
+            android:textStyle="bold"
             android:singleLine="true" />
 
         <TextView
@@ -36,7 +37,7 @@
             android:text="0 ж."
             android:textColor="#E6B24C"
             android:textSize="11.5sp"
-            android:fontFamily="@font/unbounded_semibold"
+            android:textStyle="bold"
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
             android:paddingTop="5dp"

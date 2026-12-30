@@ -724,7 +724,7 @@ function playTab() {
     '<div class="row" style="margin-bottom:8px"><span class="muted small">Клиент:</span>' +
     '<button class="btn btn-sm js-dl-win' + (linux ? '' : ' btn-primary') + '" onclick="setClientOS(\'windows\')">Windows</button>' +
     '<button class="btn btn-sm js-dl-linux' + (linux ? ' btn-primary' : '') + '" onclick="setClientOS(\'linux\')">Linux</button>' +
-    '<a class="btn btn-sm js-dl-link" style="margin-left:auto" href="' + (linux ? '/files/mannco/launcher/MannCoLegacy-linux-x86_64.tar.gz' : '/files/mannco/launcher/MannCoLegacy.exe?v=20261247') + '" download>' + (linux ? 'Скачать лаунчер для Linux (x86_64)' : 'Скачать лаунчер для Windows') + '</a></div>' +
+    '<a class="btn btn-sm js-dl-link" style="margin-left:auto" href="' + (linux ? '/files/mannco/launcher/MannCoLegacy-linux-x86_64.tar.gz' : '/files/mannco/launcher/MannCoLegacy.exe?v=20261248') + '" download>' + (linux ? 'Скачать лаунчер для Linux (x86_64)' : 'Скачать лаунчер для Windows') + '</a></div>' +
     '<div class="muted small js-dl-hint" style="margin-bottom:10px">' + (linux
       ? 'Linux: <code>tar xzf MannCoLegacy-linux-x86_64.tar.gz</code>, затем <code>cd MannCoLegacy && ./install.sh</code>. Нативный клиент <b>hl2_linux</b> + Goldberg, без Wine.'
       : 'Windows: лаунчер сам скачает игру и настроит <b>hl2.exe</b> + Goldberg.') + '</div>' +
@@ -1995,7 +1995,7 @@ function setClientOS(os) {
   localStorage.setItem('mcl_client_os', S.clientOS);
   const linux = S.clientOS === 'linux';
   document.querySelectorAll('.js-dl-link').forEach(a => {
-    a.href = linux ? '/files/mannco/launcher/MannCoLegacy-linux-x86_64.tar.gz' : '/files/mannco/launcher/MannCoLegacy.exe?v=20261247';
+    a.href = linux ? '/files/mannco/launcher/MannCoLegacy-linux-x86_64.tar.gz' : '/files/mannco/launcher/MannCoLegacy.exe?v=20261248';
     a.textContent = linux ? 'Скачать лаунчер для Linux (x86_64)' : 'Скачать лаунчер для Windows';
   });
   document.querySelectorAll('.js-dl-hint').forEach(el => {
@@ -2007,7 +2007,7 @@ function setClientOS(os) {
   document.querySelectorAll('.js-dl-linux').forEach(b => b.classList.toggle('btn-primary', linux));
 }
 function androidTab() {
-  const apk = '/files/mannco/android/MannCoLegacy.apk?v=20261247';
+  const apk = '/files/mannco/android/MannCoLegacy.apk?v=20261248';
   const feats = [
     ['🎮', 'Играть', 'Публичные серверы, приватные серверы админов, приглашения (принять / отклонить) и команда connect в один тап'],
     ['🎒', 'Предметы', 'Инвентарь с поиском и сортировкой, магазин, дропы с таймером и маркет (покупка, продажа, снятие лотов)'],
@@ -2020,7 +2020,7 @@ function androidTab() {
     '<div class="row" style="align-items:flex-start;gap:16px">' +
     '<div class="grow" style="min-width:220px">' +
     '<div style="font-size:20px;font-weight:600">MannCo Legacy для Android</div>' +
-    '<div class="row" style="margin:8px 0"><span class="pill">v1.1.1</span><span class="pill">Android 7.0+</span><span class="pill">ARM64 / x86_64</span><span class="pill">нативный Kotlin</span></div>' +
+    '<div class="row" style="margin:8px 0"><span class="pill">v1.1.2</span><span class="pill">Android 7.0+</span><span class="pill">ARM64 / x86_64</span><span class="pill">нативный Kotlin</span></div>' +
     '<div class="muted small" style="margin-bottom:12px">Полноценный мобильный клиент: тёмная тема, нижняя навигация и большие кнопки — интерфейс оптимизирован под телефоны. Та же учётная запись, что на сайте и в лаунчере.</div>' +
     '<a class="btn btn-primary" href="' + apk + '" download style="display:inline-flex">⬇ Скачать APK для Android</a>' +
     '<div class="muted small" style="margin-top:8px">Скачай файл на телефон и установи (разреши установку из неизвестных источников). Сама TF2 2015 остаётся на ПК — приложение является нативным клиентом лаунчера и серверов.</div>' +
